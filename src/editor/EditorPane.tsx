@@ -3,10 +3,9 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import Text from "@tiptap/extension-text";
 import Bold from "@tiptap/extension-bold";
 import Italic from "@tiptap/extension-italic";
-import Underline from "@tiptap/extension-underline";
 import HardBreak from "@tiptap/extension-hard-break";
 import { UndoRedo } from "@tiptap/extensions";
-import { ElementNode, ImageNode, NoteRefNode, ScriptDocument, ScriptKeys, blocksToContent, docToBlocks, insertCitation, insertNoteRef, setLineType, type SearchHighlight } from "./extensions";
+import { ElementNode, ImageNode, NoteRefNode, ScriptDocument, ScriptKeys, UnderlineMark, blocksToContent, docToBlocks, insertCitation, insertNoteRef, setLineType, type SearchHighlight } from "./extensions";
 import { CitationDialog } from "../components/CitationDialog";
 import { NoteDialog } from "../components/NoteDialog";
 import { newId, roleOf } from "../project/model";
@@ -61,7 +60,7 @@ function extensions(
     ImageNode.configure({ getRoot: () => store.root, loadUrl: imageUrl }),
     Bold,
     Italic,
-    Underline,
+    UnderlineMark,
     HardBreak,
     UndoRedo,
     ScriptKeys.configure({

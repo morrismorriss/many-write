@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
     pub text: String,
@@ -99,6 +99,41 @@ fn xml_escape(s: &str) -> String {
             c if (c as u32) < 0x20 && c != '\n' && c != '\t' => {}
             c => out.push(c),
         }
+    }
+    out
+}
+
+/// Spaces at either end of an underlined stretch are not underlined, so
+/// "word " underlined does not draw a line under the space after it. Spaces
+/// between underlined words stay underlined, even across bold or italic runs.
+pub fn underline_edges_outside(runs: &[Run]) -> Vec<Run> {
+    let mut out = Vec::with_capacity(runs.len());
+    let mut i = 0;
+    while i < runs.len() {
+        if !runs[i].underline || runs[i].note.is_some() {
+            out.push(runs[i].clone());
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < runs.len() && runs[j].underline && runs[j].note.is_none() {
+            j += 1;
+        }
+        let group = &runs[i..j];
+        let text: String = group.iter().map(|r| r.text.as_str()).collect();
+        let start = text.len() - text.trim_start().len();
+        let end = start.max(text.trim_end().len());
+        let mut at = 0;
+        for r in group {
+            let (s, e) = (at, at + r.text.len());
+            at = e;
+            for (from, to, underline) in [(s, e.min(start), false), (s.max(start), e.min(end), true), (s.max(end), e, false)] {
+                if from < to {
+                    out.push(Run { text: text[from..to].to_string(), underline, ..r.clone() });
+                }
+            }
+        }
+        i = j;
     }
     out
 }
@@ -538,7 +573,7 @@ pub fn docx(doc: &ExportDoc) -> Result<Vec<u8>, String> {
         if block.kind == "scene_break" && block.runs.iter().all(|r| r.text.trim().is_empty()) {
             p.push_str("<w:r><w:t>* * *</w:t></w:r>");
         }
-        for run in &block.runs {
+        for run in &underline_edges_outside(&block.runs) {
             if let Some(id) = &run.note {
                 if let Some(n) = note_numbers.get(id.as_str()) {
                     let (tag, style) = if footnotes { ("footnoteReference", "FootnoteReference") } else { ("endnoteReference", "EndnoteReference") };
@@ -660,7 +695,7 @@ pub fn docx(doc: &ExportDoc) -> Result<Vec<u8>, String> {
             note_xml.push_str(&format!(
                 r#"<w:{note_tag} w:id="{n}"><w:p><w:pPr><w:pStyle w:val="{note_style}"/></w:pPr><w:r><w:rPr><w:rStyle w:val="{note_ref_style}"/></w:rPr><w:{note_ref}/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>"#
             ));
-            for run in &note.runs {
+            for run in &underline_edges_outside(&note.runs) {
                 note_xml.push_str(&text_run_xml(run));
             }
             note_xml.push_str(&format!("</w:p></w:{note_tag}>"));
@@ -810,7 +845,7 @@ impl NoteLinks {
 
 fn epub_inline(runs: &[Run], preserve_space: bool, mut notes: Option<&mut NoteLinks>, chapter: usize) -> String {
     let mut s = String::new();
-    for r in runs {
+    for r in &underline_edges_outside(runs) {
         if let Some(id) = &r.note {
             if let Some(links) = notes.as_deref_mut() {
                 if let Some(marker) = links.marker(id, chapter) {
@@ -1168,5 +1203,18 @@ mod tests {
         assert!(zip.contains(r#"<li id="fn-1" epub:type="endnote">First note."#));
         assert!(zip.contains(r#"href="ch001.xhtml#fnref-1""#));
     }
-}
 
+    #[test]
+    fn spaces_at_the_ends_of_an_underline_are_not_underlined() {
+        let u = |text: &str, bold: bool| Run { text: text.into(), italic: false, bold, underline: true, note: None };
+        let out = underline_edges_outside(&[run("Plain "), u(" big ", false), u("bold ", true), run("after")]);
+        let got: Vec<(&str, bool, bool)> = out.iter().map(|r| (r.text.as_str(), r.underline, r.bold)).collect();
+        assert_eq!(got, vec![("Plain ", false, false), (" ", false, false), ("big ", true, false), ("bold", true, true), (" ", false, true), ("after", false, false)]);
+        // Only spaces: nothing is underlined.
+        assert!(underline_edges_outside(&[u("  ", false)]).iter().all(|r| !r.underline));
+        // Word and EPUB both draw no line under the trailing space.
+        let doc = text_run_xml(&underline_edges_outside(&[u("end ", false)])[1]);
+        assert!(!doc.contains("w:u "), "{doc}");
+        assert_eq!(epub_inline(&[u("end ", false), run("x")], false, None, 0), "<u>end</u> x");
+    }
+}

@@ -1,5 +1,6 @@
 import { Extension, Node, type JSONContent } from "@tiptap/core";
 import Document from "@tiptap/extension-document";
+import Underline from "@tiptap/extension-underline";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { Fragment, Slice, type Node as PMNode, type Schema } from "@tiptap/pm/model";
@@ -12,6 +13,57 @@ import { gridCells, gridStyle, isSpeechType, joinColumn, MAX_TOGETHER, normalize
 import { newId } from "../project/model";
 
 // --------------------------------------------------------------- schema
+
+/**
+ * Where underlines are drawn: each underlined stretch without the spaces at
+ * either end, so "word " underlined shows no line under the space after it
+ * (as in the preview and exports). Only the drawing changes: the text keeps
+ * its marks, so typing on after an underlined space carries on underlining.
+ */
+export function underlineRanges(doc: PMNode): [number, number][] {
+  const out: [number, number][] = [];
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return;
+    let from = -1;
+    let text = "";
+    const flush = () => {
+      const start = text.length - text.trimStart().length;
+      const end = text.trimEnd().length;
+      if (from >= 0 && end > start) out.push([from + start, from + end]);
+      from = -1;
+      text = "";
+    };
+    node.forEach((child, offset) => {
+      if (child.isText && child.marks.some((m) => m.type.name === "underline")) {
+        if (from < 0) from = pos + 1 + offset;
+        text += child.text ?? "";
+      } else flush();
+    });
+    flush();
+    return false;
+  });
+  return out;
+}
+
+/** The underline mark, drawn by `underlineRanges` (see styles: `.mw-editor u` draws nothing itself). */
+export const UnderlineMark = Underline.extend({
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey("mwUnderline"),
+        state: {
+          init: (_, state) => DecorationSet.create(state.doc, underlineRanges(state.doc).map(([f, t]) => Decoration.inline(f, t, { class: "mw-u" }))),
+          apply: (tr, old, _, state) => (tr.docChanged ? DecorationSet.create(state.doc, underlineRanges(state.doc).map(([f, t]) => Decoration.inline(f, t, { class: "mw-u" }))) : old),
+        },
+        props: {
+          decorations(state) {
+            return this.getState(state);
+          },
+        },
+      }),
+    ];
+  },
+});
 
 export const ScriptDocument = Document.extend({ content: "(element | image)+" });
 

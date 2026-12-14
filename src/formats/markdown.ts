@@ -92,6 +92,40 @@ export function plainBlock(type: ElementType, text: string): Block {
 
 const ESCAPABLE = /[\\*_]/g;
 
+/**
+ * Spaces at either end of an underlined stretch are not underlined, so "word "
+ * underlined does not draw a line under the space after it. Spaces between
+ * underlined words stay underlined, even across bold or italic runs.
+ */
+export function underlineEdgesOutside(runs: Run[]): Run[] {
+  const out: Run[] = [];
+  for (let i = 0; i < runs.length; ) {
+    if (!runs[i].underline || runs[i].note) {
+      out.push(runs[i++]);
+      continue;
+    }
+    let j = i;
+    while (j < runs.length && runs[j].underline && !runs[j].note) j++;
+    const group = runs.slice(i, j);
+    const text = group.map((r) => r.text).join("");
+    const start = text.length - text.trimStart().length;
+    const end = Math.max(start, text.trimEnd().length);
+    let at = 0;
+    for (const r of group) {
+      const [s, e] = [at, at + r.text.length];
+      at = e;
+      for (const [from, to, underline] of [[s, Math.min(e, start), false], [Math.max(s, start), Math.min(e, end), true], [Math.max(s, end), e, false]] as const) {
+        if (from >= to) continue;
+        const piece: Run = { ...r, text: text.slice(from, to) };
+        if (!underline) delete piece.underline;
+        out.push(piece);
+      }
+    }
+    i = j;
+  }
+  return out;
+}
+
 export function serializeRuns(runs: Run[], { marks = true, notes }: { marks?: boolean; notes?: Map<string, number> } = {}): string {
   let out = "";
   for (const r of runs) {

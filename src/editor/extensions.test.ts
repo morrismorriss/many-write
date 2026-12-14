@@ -5,7 +5,9 @@ import Bold from "@tiptap/extension-bold";
 import Italic from "@tiptap/extension-italic";
 import Underline from "@tiptap/extension-underline";
 import HardBreak from "@tiptap/extension-hard-break";
-import { ElementNode, ImageNode, NoteRefNode, ScriptDocument, blocksToContent, docToBlocks } from "./extensions";
+import { ElementNode, ImageNode, NoteRefNode, ScriptDocument, blocksToContent, docToBlocks, underlineRanges } from "./extensions";
+import { underlineEdgesOutside } from "../formats/markdown";
+import { runsToTypst } from "../formats/typst";
 import { TEMPLATES } from "../formats/templates";
 
 const schema = getSchema([ScriptDocument, Text, ElementNode, ImageNode, NoteRefNode, Bold, Italic, Underline, HardBreak]);
@@ -53,6 +55,36 @@ describe("notes in the editor", () => {
     expect(refs).toEqual([
       { id: "b", number: 1 },
       { id: "a", number: 2 },
+    ]);
+  });
+});
+
+describe("underlines", () => {
+  const doc = (runs: { text: string; underline?: boolean; bold?: boolean }[]) => schema.nodeFromJSON(blocksToContent([{ type: "paragraph", runs }], essay));
+  const drawn = (d: ReturnType<typeof doc>) => underlineRanges(d).map(([f, t]) => d.textBetween(f, t));
+
+  it("draws no line under spaces at either end of an underlined stretch", () => {
+    expect(drawn(doc([{ text: "Plain " }, { text: "underlined ", underline: true }, { text: "after." }]))).toEqual(["underlined"]);
+    expect(drawn(doc([{ text: " both ends  ", underline: true }]))).toEqual(["both ends"]);
+  });
+
+  it("keeps the line under spaces between underlined words, across bold", () => {
+    expect(drawn(doc([{ text: "big ", underline: true }, { text: "bold ", underline: true, bold: true }, { text: "x" }]))).toEqual(["big bold"]);
+  });
+
+  it("draws nothing for an underlined space on its own", () => {
+    expect(drawn(doc([{ text: "a" }, { text: " ", underline: true }, { text: "b" }]))).toEqual([]);
+  });
+});
+
+describe("underlined runs in the preview and exports", () => {
+  it("leave the spaces at their ends un-underlined", () => {
+    expect(runsToTypst([{ text: "underlined ", underline: true }, { text: "after" }])).toBe('#underline[#"underlined"]#" "#"after"');
+    expect(underlineEdgesOutside([{ text: " a ", underline: true }, { text: "b ", underline: true, bold: true }])).toEqual([
+      { text: " " },
+      { text: "a ", underline: true },
+      { text: "b", underline: true, bold: true },
+      { text: " ", bold: true },
     ]);
   });
 });

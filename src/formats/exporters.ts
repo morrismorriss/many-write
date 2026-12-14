@@ -1,7 +1,7 @@
 // Text-based exports built in the UI: Fountain and Final Draft (.fdx) XML,
 // plus the neutral block list the core turns into .docx and .epub.
 
-import { blockText, serializeRuns, serializeScript, type Block, type Note, type Run } from "./markdown";
+import { blockText, serializeRuns, serializeScript, underlineEdgesOutside, type Block, type Note, type Run } from "./markdown";
 import { contdLines, essayDate, sceneBreakText, type ManuscriptItem, type ProjectMeta } from "./typst";
 import { isListType, listNumbers, MAX_INDENT, type Template } from "./templates";
 import { findTitlePages, stackColumns, titlePageParts, type MatterItem } from "./titlepage";
@@ -98,7 +98,7 @@ const FDX_TYPES: Record<string, string> = {
 
 function fdxText(runs: Run[], upper = false): string {
   if (!runs.length) return "<Text></Text>";
-  return runs
+  return underlineEdgesOutside(runs)
     .map((r) => {
       const styles = [r.bold && "Bold", r.italic && "Italic", r.underline && "Underline"].filter(Boolean).join("+");
       const t = xml(upper ? r.text.toUpperCase() : r.text);

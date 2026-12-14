@@ -2,7 +2,7 @@
 // output with the same engine, so they cannot drift apart.
 
 import type { Block, Note, Run } from "./markdown";
-import { blockText } from "./markdown";
+import { blockText, underlineEdgesOutside } from "./markdown";
 import { opensRow } from "./simultaneous";
 import { linesOf } from "./tableread";
 import { columnsOf, findTitlePages, titlePageParts, type MatterItem } from "./titlepage";
@@ -158,7 +158,7 @@ export interface NoteRender {
 /** Typst markup for a run list. Text always goes in string literals, so nothing the writer types can be read as Typst code. */
 export function runsToTypst(runs: Run[], preserveSpaces = false, notes?: NoteRender): string {
   let out = "";
-  for (const r of runs) {
+  for (const r of underlineEdgesOutside(runs)) {
     if (r.note) {
       if (!notes) continue;
       const text = notes.text(r.note);

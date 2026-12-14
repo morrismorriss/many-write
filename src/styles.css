@@ -211,6 +211,9 @@ kbd { font: 11px var(--ui-font); color: var(--muted); }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 /* Clickable web addresses. */
+/* Underlines are drawn by the editor without the spaces at either end (UnderlineMark). */
+.mw-editor u { text-decoration: none; }
+.mw-editor .mw-u { text-decoration: underline; }
 .mw-editor .mw-link { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; cursor: pointer; }
 .mw-suggest { color: var(--faint); pointer-events: none; }
 
