@@ -15,6 +15,7 @@ import {
   loadSettings,
   saveCustomTheme,
   saveSettings,
+  saveSettingNow,
   type AppSettings,
   type Theme,
 } from "./themes/themes";
@@ -201,7 +202,10 @@ export function App() {
         <Welcome key={String(startNew)} onOpen={(r) => {
           setStartNew(false);
           void openProject(r);
-        }} error={error} startNew={startNew} onOpenDocument={() => void openDocument()} onImport={() => void importFile()} projectsFolder={settings.projectsFolder} onProjectsFolder={(f) => setSettings({ projectsFolder: f })} />
+        }} error={error} startNew={startNew} onOpenDocument={() => void openDocument()} onImport={() => void importFile()} projectsFolder={settings.projectsFolder} onProjectsFolder={(f) => {
+          setSettings({ projectsFolder: f });
+          void saveSettingNow({ projectsFolder: f }).catch(() => {});
+        }} />
       )}
       {importing && (
         <ImportDialog

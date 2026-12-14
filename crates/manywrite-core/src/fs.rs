@@ -174,20 +174,32 @@ pub fn move_path(from: &Path, to: &Path) -> Result<usize, String> {
             .map_err(|e| format!("Could not list {}: {e}", from.display()))?
             .filter_map(|e| e.ok().map(|e| e.path()))
             .collect();
+        // Folder settings the system leaves everywhere (Finder, Explorer) are not worth a clash: the destination's own are kept.
+        let junk = |n: &std::ffi::OsStr| matches!(n.to_str(), Some(".DS_Store" | "Thumbs.db" | "desktop.ini"));
         let taken: Vec<String> = children
             .iter()
             .filter_map(|c| c.file_name())
-            .filter(|n| to.join(n).exists())
+            .filter(|n| !junk(n) && to.join(n).exists())
             .map(|n| n.to_string_lossy().into_owned())
             .collect();
         if !taken.is_empty() {
             return Err(format!("{} already has {}. Nothing was moved.", to.display(), taken.join(", ")));
         }
+        let mut moved: Vec<String> = Vec::new();
         for c in &children {
-            move_one(c, &to.join(c.file_name().unwrap_or_default()))?;
+            let name = c.file_name().unwrap_or_default();
+            let dest = to.join(name);
+            if junk(name) && dest.exists() {
+                let _ = fs::remove_file(c);
+                continue;
+            }
+            if let Err(e) = move_one(c, &dest) {
+                return Err(if moved.is_empty() { e } else { format!("{e}. Already moved: {}.", moved.join(", ")) });
+            }
+            moved.push(name.to_string_lossy().into_owned());
         }
         let _ = fs::remove_dir(from);
-        return Ok(children.len());
+        return Ok(moved.len());
     }
     if to.exists() {
         return Err(format!("{} already exists.", to.display()));
@@ -280,6 +292,21 @@ mod tests {
         let err = move_path(&from, &to).unwrap_err();
         assert!(err.contains("already has A"), "{err}");
         assert!(from.join("A").is_dir() && from.join("D").is_dir() && !to.join("D").exists());
+    }
+
+    #[test]
+    fn finder_and_explorer_files_do_not_block_a_merge() {
+        let d = tmp("junk");
+        let (from, to) = (d.join("old"), d.join("new"));
+        fs::create_dir_all(from.join("Play")).unwrap();
+        fs::create_dir_all(&to).unwrap();
+        for f in [".DS_Store", "Thumbs.db", "desktop.ini"] {
+            fs::write(from.join(f), "old").unwrap();
+            fs::write(to.join(f), "new").unwrap();
+        }
+        assert_eq!(move_path(&from, &to).unwrap(), 1);
+        assert!(to.join("Play").is_dir() && !from.exists());
+        assert_eq!(fs::read_to_string(to.join(".DS_Store")).unwrap(), "new");
     }
 
     #[test]

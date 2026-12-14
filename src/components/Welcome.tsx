@@ -77,6 +77,9 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport, pro
       setNotice(`Moved ${moved} ${moved === 1 ? "item" : "items"} from ${folder} to ${pending.to}. New projects will be saved there too.`);
       setPending(null);
     } catch (e) {
+      // A move that stopped partway: keep Recent pointing at whatever did move.
+      await relocateRecent(folder, pending.to).catch(() => {});
+      setRecent(await readRecent());
       setErr((e as Error).message);
     } finally {
       setBusy(false);

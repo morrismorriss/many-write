@@ -135,9 +135,23 @@ export function relocate(list: RecentProject[], from: string, to: string): Recen
   return list.map((r) => (isInside(r.root, f) ? { ...r, root: t + normalize(r.root).slice(f.length) } : r));
 }
 
-/** Keep the recent list pointing at projects after they were moved. */
+/**
+ * Keep the recent list pointing at projects after they were moved. Only
+ * entries that really are at the new place change, so after a move that
+ * stopped partway each project is listed where it actually is.
+ */
 export async function relocateRecent(from: string, to: string) {
-  await configApi.write("recent.json", JSON.stringify(relocate(await readRecent(), from, to), null, 2));
+  const list = await readRecent();
+  const moved = relocate(list, from, to);
+  const next = await Promise.all(
+    moved.map(async (r, i) => {
+      if (r.root === list[i].root) return r;
+      // Moved means gone from the old place and found at the new one (a same-named folder already there does not count).
+      const [wasLeft, arrived] = await Promise.all([fsApi.exists(list[i].root), fsApi.exists(r.root)].map((p) => p.catch(() => false)));
+      return !wasLeft && arrived ? r : list[i];
+    }),
+  );
+  await configApi.write("recent.json", JSON.stringify(next, null, 2));
 }
 
 export async function forgetRecent(root: string) {

@@ -306,6 +306,12 @@ export async function loadSettings(): Promise<AppSettings> {
   return { ...DEFAULT_SETTINGS };
 }
 
+/** Save one setting at once (not after the usual pause), for changes that must survive quitting straight away. */
+export async function saveSettingNow(patch: Partial<AppSettings>) {
+  const s = await loadSettings();
+  await configApi.write("settings.json", JSON.stringify({ ...s, ...patch }, null, 2));
+}
+
 let settingsTimer: number | undefined;
 export function saveSettings(s: AppSettings) {
   window.clearTimeout(settingsTimer);

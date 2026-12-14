@@ -72,6 +72,7 @@ await page.getByTestId("change-projects-folder").click();
 await page.getByTestId("move-folder").click();
 await page.locator(".banner.error").waitFor();
 ok(fs.existsSync(path.join(B, "Folder Play", "project.json")), "a name clash leaves everything where it was");
+ok((await page.locator(".recent-meta").first().innerText()).includes(B), "after a refused move, Recent still points at the project");
 await page.getByRole("button", { name: "Cancel" }).click();
 fs.rmSync(C, { recursive: true });
 
