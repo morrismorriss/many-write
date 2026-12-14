@@ -201,11 +201,12 @@ export function App() {
         <Welcome key={String(startNew)} onOpen={(r) => {
           setStartNew(false);
           void openProject(r);
-        }} error={error} startNew={startNew} onOpenDocument={() => void openDocument()} onImport={() => void importFile()} />
+        }} error={error} startNew={startNew} onOpenDocument={() => void openDocument()} onImport={() => void importFile()} projectsFolder={settings.projectsFolder} onProjectsFolder={(f) => setSettings({ projectsFolder: f })} />
       )}
       {importing && (
         <ImportDialog
           path={importing}
+          projectsFolder={settings.projectsFolder}
           onCancel={() => setImporting(null)}
           onDone={(root) => {
             setImporting(null);

@@ -10,6 +10,7 @@ A local-first desktop writing app for **stage plays, screenplays, essays, books,
 - **Open and import**: open a single document on its own, or import Word, Final Draft, Fountain, PDF and RTF files.
 - **Play collections**: a trilogy or an evening of one-acts in one project. Each play has its own title page and front matter; import a Final Draft or Fountain file straight into each play.
 - **Plain files**: every scene is a markdown file in a folder you own. No account, no cloud, no lock-in.
+- **Your projects folder**: the home screen shows where new projects are saved. **Change…** picks another folder and can move the whole folder, every project in it, there; the folder button on a Recent project moves just that one.
 
 ![Stage play in the light theme](docs/screenshots/stage-play-light.png)
 

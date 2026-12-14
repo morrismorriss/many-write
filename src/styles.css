@@ -419,6 +419,14 @@ kbd { font: 11px var(--ui-font); color: var(--muted); }
 .wordmark { font: 600 44px/1.1 "Literata", Georgia, serif; letter-spacing: -0.02em; margin: 0 0 10px; }
 .tagline { color: var(--muted); font-size: 16px; margin: 0 0 32px; }
 .welcome-actions { display: flex; gap: 10px; margin-bottom: 36px; }
+.banner.info { background: var(--hover); border-radius: var(--radius); margin-bottom: 16px; }
+.projects-folder { margin: -16px 0 28px; }
+.projects-folder-row { display: flex; align-items: center; gap: 10px; }
+.projects-folder-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
+.folder-choice { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); }
+.folder-choice p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.folder-choice .welcome-actions { margin: 10px 0 0; flex-wrap: wrap; }
+.link-button { border: 0; background: none; padding: 0; margin: -6px 0 12px; color: var(--accent); text-decoration: underline; cursor: pointer; }
 .recent-title { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 6px; }
 .recent-row { display: flex; align-items: center; border-radius: var(--radius); }
 .recent-row:hover { background: var(--hover); }

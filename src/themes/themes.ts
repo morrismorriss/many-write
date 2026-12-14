@@ -280,6 +280,8 @@ export interface AppSettings {
   followCursor: boolean;
   spellcheck: boolean;
   pomodoro: { focus: number; short: number; long: number; every: number };
+  /** Where new projects are saved, shown on the home screen. Unset: Documents/Many Write. */
+  projectsFolder?: string;
   /** The donate popup: launches counted, when it last showed itself, and "Don't ask again". */
   donate?: { launches: number; lastShown?: number; never?: boolean };
 }

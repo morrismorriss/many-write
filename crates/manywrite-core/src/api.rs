@@ -99,6 +99,7 @@ impl Core {
             "fs.walk" => Ok(serde_json::to_value(fs::walk(&path_arg(args, "path")?)?).unwrap()),
             "fs.mkdir" => fs::mkdir(&path_arg(args, "path")?).map(|_| Value::Null),
             "fs.rename" => fs::rename(&path_arg(args, "from")?, &path_arg(args, "to")?).map(|_| Value::Null),
+            "fs.move" => Ok(json!(fs::move_path(&path_arg(args, "from")?, &path_arg(args, "to")?)?)),
             "fs.trash" => {
                 let dest = fs::trash(&path_arg(args, "path")?, &path_arg(args, "root")?)?;
                 Ok(json!(dest))

@@ -3,7 +3,7 @@
 // interleave with a rename or a reload.
 
 import { isTitlePageName, TITLE_PAGE, titlePageStarter } from "../formats/titlepage";
-import { BackendError, call, configApi, fsApi, join } from "../lib/backend";
+import { appPaths, BackendError, call, configApi, fsApi, join, normalize } from "../lib/backend";
 import { blockText, parseDoc, serializeDoc, adaptScriptTypes, type Block, type Note, type Run } from "../formats/markdown";
 import {
   getTemplate,
@@ -113,6 +113,31 @@ async function rememberRecent(p: RecentProject) {
   const list = (await readRecent()).filter((r) => r.root !== p.root);
   list.unshift(p);
   await configApi.write("recent.json", JSON.stringify(list.slice(0, 12), null, 2));
+}
+
+/** The folder new projects go in: the one chosen on the home screen, or Documents/Many Write. */
+export async function defaultProjectsFolder(saved?: string): Promise<string> {
+  return saved ? normalize(saved) : join((await appPaths()).documents, "Many Write");
+}
+
+/** Is `path` the folder `dir` or inside it? */
+export function isInside(path: string, dir: string): boolean {
+  const p = normalize(path);
+  const d = normalize(dir);
+  const fold = /^[a-z]:\//i.test(d) ? (x: string) => x.toLowerCase() : (x: string) => x;
+  return fold(p) === fold(d) || fold(p).startsWith(fold(d) + "/");
+}
+
+/** Recent entries after a folder moved: anything that was inside `from` is now inside `to`. */
+export function relocate(list: RecentProject[], from: string, to: string): RecentProject[] {
+  const f = normalize(from);
+  const t = normalize(to);
+  return list.map((r) => (isInside(r.root, f) ? { ...r, root: t + normalize(r.root).slice(f.length) } : r));
+}
+
+/** Keep the recent list pointing at projects after they were moved. */
+export async function relocateRecent(from: string, to: string) {
+  await configApi.write("recent.json", JSON.stringify(relocate(await readRecent(), from, to), null, 2));
 }
 
 export async function forgetRecent(root: string) {

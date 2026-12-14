@@ -41,6 +41,8 @@ export const fsApi = {
   walk: (path: string) => call<{ path: string; isDir: boolean }[]>("fs.walk", { path }),
   mkdir: (path: string) => call<null>("fs.mkdir", { path }),
   rename: (from: string, to: string) => call<null>("fs.rename", { from, to }),
+  /** Move a file or whole folder, even to another drive. Into an existing folder, its contents are moved (never overwriting). */
+  move: (from: string, to: string) => call<number>("fs.move", { from, to }),
   trash: (path: string, root: string) => call<string>("fs.trash", { path, root }),
 };
 

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { appPaths, join, pickFolder } from "../lib/backend";
+import { pickFolder } from "../lib/backend";
 import { TEMPLATE_ORDER, TEMPLATES, type TemplateId } from "../formats/templates";
+import { defaultProjectsFolder } from "../project/store";
 import { createFromImport, FORMAT_NAMES, formatOf, planImport, type ImportPlan } from "../project/importers";
 import { Close } from "./icons";
 
 /** Turn a Word, Final Draft, Fountain, PDF or RTF file into a new project. */
-export function ImportDialog({ path, onDone, onCancel }: { path: string; onDone: (root: string) => void; onCancel: () => void }) {
+export function ImportDialog({ path, projectsFolder, onDone, onCancel }: { path: string; projectsFolder?: string; onDone: (root: string) => void; onCancel: () => void }) {
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -16,7 +17,7 @@ export function ImportDialog({ path, onDone, onCancel }: { path: string; onDone:
   const fmt = formatOf(path);
 
   useEffect(() => {
-    void appPaths().then((p) => setLocation(join(p.documents, "Many Write")));
+    void defaultProjectsFolder(projectsFolder).then(setLocation);
     planImport(path)
       .then((p) => {
         setPlan(p);
@@ -24,7 +25,7 @@ export function ImportDialog({ path, onDone, onCancel }: { path: string; onDone:
         setTemplate(p.template);
       })
       .catch((e) => setError((e as Error).message));
-  }, [path]);
+  }, [path, projectsFolder]);
 
   const run = async () => {
     if (!plan) return;

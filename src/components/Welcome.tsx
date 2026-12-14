@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { appPaths, join, pickFolder } from "../lib/backend";
+import { fsApi, join, normalize, pickFolder } from "../lib/backend";
 import { ESSAY_STYLES, TEMPLATE_ORDER, TEMPLATES, type EssayStyle, type TemplateId } from "../formats/templates";
-import { createProject, forgetRecent, readRecent, type RecentProject } from "../project/store";
-import { Close } from "./icons";
+import { createProject, defaultProjectsFolder, forgetRecent, isInside, readRecent, relocateRecent, type RecentProject } from "../project/store";
+import { Close, FolderMove } from "./icons";
 
 interface Props {
   onOpen: (root: string) => void;
@@ -11,9 +11,14 @@ interface Props {
   startNew?: boolean;
   onOpenDocument: () => void;
   onImport: () => void;
+  /** The folder chosen for new projects (unset: Documents/Many Write). */
+  projectsFolder?: string;
+  onProjectsFolder: (folder: string) => void;
 }
 
-export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport }: Props) {
+const baseName = (p: string) => normalize(p).split("/").pop() || p;
+
+export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport, projectsFolder, onProjectsFolder }: Props) {
   const [recent, setRecent] = useState<RecentProject[]>([]);
   const [creating, setCreating] = useState(!!startNew);
   const [template, setTemplate] = useState<TemplateId>("stage-play");
@@ -25,11 +30,81 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport }: P
   const [location, setLocation] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  /** The projects folder in use, and a new one waiting for "move or just switch?". */
+  const [folder, setFolder] = useState("");
+  const [pending, setPending] = useState<{ to: string; count: number } | null>(null);
 
   useEffect(() => {
     void readRecent().then(setRecent);
-    void appPaths().then((p) => setLocation(join(p.documents, "Many Write")));
   }, []);
+  useEffect(() => {
+    void defaultProjectsFolder(projectsFolder).then((f) => {
+      setFolder(f);
+      setLocation(f);
+    });
+  }, [projectsFolder]);
+
+  /** Choose a new projects folder; if the current one has projects in it, ask whether to move them. */
+  const changeFolder = async () => {
+    setErr(null);
+    setNotice(null);
+    const to = await pickFolder("Choose the folder for your projects", folder);
+    if (!to || normalize(to) === normalize(folder)) return;
+    if (isInside(to, folder)) {
+      setErr(`${to} is inside ${folder}. Choose a folder outside it.`);
+      return;
+    }
+    const entries = (await fsApi.walk(folder).catch(() => [])).filter((e) => !e.path.includes("/"));
+    if (entries.length === 0) {
+      onProjectsFolder(to);
+      setNotice(`New projects will be saved in ${to}.`);
+      return;
+    }
+    setPending({ to, count: entries.length });
+  };
+
+  /** Move the whole projects folder (everything in it) to the new place, and keep Recent pointing at it. */
+  const moveFolder = async () => {
+    if (!pending) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const moved = await fsApi.move(folder, pending.to);
+      await relocateRecent(folder, pending.to);
+      setRecent(await readRecent());
+      onProjectsFolder(pending.to);
+      setNotice(`Moved ${moved} ${moved === 1 ? "item" : "items"} from ${folder} to ${pending.to}. New projects will be saved there too.`);
+      setPending(null);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Move one project's folder (or a single document) somewhere else. */
+  const moveProject = async (r: RecentProject) => {
+    setErr(null);
+    setNotice(null);
+    const parent = normalize(r.root).replace(/\/[^/]*$/, "");
+    const dest = await pickFolder(`Move “${r.title}” to…`, parent);
+    if (!dest) return;
+    const to = join(dest, baseName(r.root));
+    if (normalize(to) === normalize(r.root)) return;
+    setBusy(true);
+    try {
+      if (await fsApi.exists(to)) throw new Error(`${to} already exists. Nothing was moved.`);
+      await fsApi.move(r.root, to);
+      await relocateRecent(r.root, to);
+      setRecent(await readRecent());
+      setNotice(`Moved “${r.title}” to ${dest}.`);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const create = async () => {
     setBusy(true);
@@ -55,6 +130,7 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport }: P
         <h1 className="wordmark">Many Write</h1>
         <p className="tagline">Plays, screenplays, essays, books, articles and poems. Plain files on your computer.</p>
         {(error || err) && <div className="banner error">{error || err}</div>}
+        {notice && !err && <div className="banner info" data-testid="welcome-notice">{notice}</div>}
         {!creating ? (
           <>
             <div className="welcome-actions">
@@ -71,6 +147,43 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport }: P
                 Import…
               </button>
             </div>
+            <div className="projects-folder" data-testid="projects-folder">
+              <span className="recent-title">Projects folder</span>
+              <div className="projects-folder-row">
+                <code className="projects-folder-path" title={folder}>{folder}</code>
+                <button className="btn" disabled={busy} onClick={() => void changeFolder()} data-testid="change-projects-folder">
+                  Change…
+                </button>
+              </div>
+              {pending && (
+                <div className="folder-choice" data-testid="folder-choice">
+                  <p>
+                    <strong>{folder}</strong> has {pending.count} {pending.count === 1 ? "item" : "items"} in it. Move everything to <strong>{pending.to}</strong>?
+                  </p>
+                  <p className="muted small-text">Nothing is overwritten: if something with the same name is already there, nothing moves. Close any of these projects open in other windows first.</p>
+                  <div className="welcome-actions">
+                    <button className="btn primary" disabled={busy} onClick={() => void moveFolder()} data-testid="move-folder">
+                      {busy ? "Moving…" : "Move folder"}
+                    </button>
+                    <button
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => {
+                        onProjectsFolder(pending.to);
+                        setNotice(`New projects will be saved in ${pending.to}. Existing projects stay where they are.`);
+                        setPending(null);
+                      }}
+                      data-testid="switch-folder-only"
+                    >
+                      Only use it for new projects
+                    </button>
+                    <button className="btn ghost" disabled={busy} onClick={() => setPending(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
             {recent.length > 0 && (
               <div className="recent">
                 <div className="recent-title">Recent</div>
@@ -81,6 +194,9 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport }: P
                       <span className="recent-meta">
                         {r.single ? "Document" : (TEMPLATES[r.template]?.name ?? "")} · {r.root}
                       </span>
+                    </button>
+                    <button className="row-action" title="Move to another folder…" disabled={busy} onClick={() => void moveProject(r)} data-testid="move-project">
+                      <FolderMove />
                     </button>
                     <button
                       className="row-action"
@@ -161,6 +277,11 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport }: P
                 </button>
               </div>
             </label>
+            {location && normalize(location) !== normalize(folder) && (
+              <button className="link-button small-text" onClick={() => onProjectsFolder(normalize(location))} data-testid="make-default-folder">
+                Always save new projects here
+              </button>
+            )}
             <p className="muted small-text">
               Creates <code>{join(location, (title.trim() || "Untitled").replace(/[\\/:*?"<>|]+/g, "-"))}</code> with one markdown file per{" "}
               {TEMPLATES[template].docNoun.toLowerCase()}

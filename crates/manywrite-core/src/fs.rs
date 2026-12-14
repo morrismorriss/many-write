@@ -141,6 +141,90 @@ pub fn rename(from: &Path, to: &Path) -> Result<(), String> {
     .map_err(|e| format!("Could not move {} to {}: {e}", from.display(), to.display()))
 }
 
+/// Move a file or a whole folder to `to`, even onto another drive.
+///
+/// If `to` is a folder that already exists, the contents of `from` are moved
+/// into it, provided none of their names are already taken there (nothing is
+/// ever overwritten), and the emptied `from` folder is removed. Returns the
+/// number of top-level entries moved.
+pub fn move_path(from: &Path, to: &Path) -> Result<usize, String> {
+    if !from.exists() {
+        return Err(format!("{} does not exist.", from.display()));
+    }
+    let canon_from = fs::canonicalize(from).map_err(|e| format!("Could not read {}: {e}", from.display()))?;
+    // The nearest existing ancestor of `to`, so a folder inside `from` is caught even if not created yet.
+    let mut probe = to.to_path_buf();
+    let canon_to = loop {
+        if let Ok(c) = fs::canonicalize(&probe) {
+            let rest = to.strip_prefix(&probe).unwrap_or(Path::new(""));
+            break c.join(rest);
+        }
+        if !probe.pop() {
+            break to.to_path_buf();
+        }
+    };
+    if canon_to == canon_from {
+        return Ok(0);
+    }
+    if canon_from.is_dir() && canon_to.starts_with(&canon_from) {
+        return Err(format!("{} cannot be moved into itself.", from.display()));
+    }
+    if from.is_dir() && to.is_dir() {
+        let children: Vec<PathBuf> = fs::read_dir(from)
+            .map_err(|e| format!("Could not list {}: {e}", from.display()))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .collect();
+        let taken: Vec<String> = children
+            .iter()
+            .filter_map(|c| c.file_name())
+            .filter(|n| to.join(n).exists())
+            .map(|n| n.to_string_lossy().into_owned())
+            .collect();
+        if !taken.is_empty() {
+            return Err(format!("{} already has {}. Nothing was moved.", to.display(), taken.join(", ")));
+        }
+        for c in &children {
+            move_one(c, &to.join(c.file_name().unwrap_or_default()))?;
+        }
+        let _ = fs::remove_dir(from);
+        return Ok(children.len());
+    }
+    if to.exists() {
+        return Err(format!("{} already exists.", to.display()));
+    }
+    move_one(from, to)?;
+    Ok(1)
+}
+
+/// Rename, or copy then delete when the rename crosses drives.
+fn move_one(from: &Path, to: &Path) -> Result<(), String> {
+    if let Some(parent) = to.parent() {
+        mkdir(parent)?;
+    }
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
+        if fs::symlink_metadata(from)?.is_dir() {
+            fs::create_dir_all(to)?;
+            for e in fs::read_dir(from)? {
+                let e = e?;
+                copy_all(&e.path(), &to.join(e.file_name()))?;
+            }
+            Ok(())
+        } else {
+            fs::copy(from, to).map(|_| ())
+        }
+    }
+    if let Err(e) = copy_all(from, to) {
+        // Leave the original untouched and clear away the partial copy.
+        let _ = if to.is_dir() { fs::remove_dir_all(to) } else { fs::remove_file(to) };
+        return Err(format!("Could not move {} to {}: {e}", from.display(), to.display()));
+    }
+    if from.is_dir() { fs::remove_dir_all(from) } else { fs::remove_file(from) }
+        .map_err(|e| format!("Copied {} to {}, but could not remove the original: {e}", from.display(), to.display()))
+}
+
 /// Move a file or folder into `<project>/.trash/` instead of deleting it.
 pub fn trash(path: &Path, project_root: &Path) -> Result<PathBuf, String> {
     let trash = project_root.join(".trash");
@@ -153,4 +237,69 @@ pub fn trash(path: &Path, project_root: &Path) -> Result<PathBuf, String> {
     let dest = trash.join(format!("{stamp}-{name}"));
     rename(path, &dest)?;
     Ok(dest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("mw-move-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn moves_a_whole_folder_to_a_new_place() {
+        let d = tmp("whole");
+        let from = d.join("Many Write");
+        fs::create_dir_all(from.join("My Play/manuscript")).unwrap();
+        fs::write(from.join("My Play/project.json"), "{}").unwrap();
+        let to = d.join("Elsewhere/Many Write");
+        assert_eq!(move_path(&from, &to).unwrap(), 1);
+        assert!(!from.exists());
+        assert_eq!(fs::read_to_string(to.join("My Play/project.json")).unwrap(), "{}");
+    }
+
+    #[test]
+    fn merges_into_an_existing_folder_without_overwriting() {
+        let d = tmp("merge");
+        let from = d.join("old");
+        let to = d.join("new");
+        fs::create_dir_all(from.join("A")).unwrap();
+        fs::create_dir_all(from.join("B")).unwrap();
+        fs::create_dir_all(to.join("C")).unwrap();
+        assert_eq!(move_path(&from, &to).unwrap(), 2);
+        assert!(to.join("A").is_dir() && to.join("B").is_dir() && to.join("C").is_dir());
+        assert!(!from.exists());
+
+        // A clash moves nothing at all.
+        fs::create_dir_all(from.join("A")).unwrap();
+        fs::create_dir_all(from.join("D")).unwrap();
+        let err = move_path(&from, &to).unwrap_err();
+        assert!(err.contains("already has A"), "{err}");
+        assert!(from.join("A").is_dir() && from.join("D").is_dir() && !to.join("D").exists());
+    }
+
+    #[test]
+    fn refuses_to_move_a_folder_into_itself() {
+        let d = tmp("self");
+        let from = d.join("p");
+        fs::create_dir_all(&from).unwrap();
+        assert!(move_path(&from, &from.join("inner")).is_err());
+        assert_eq!(move_path(&from, &from).unwrap(), 0);
+        assert!(from.is_dir());
+    }
+
+    #[test]
+    fn copy_fallback_moves_nested_files() {
+        let d = tmp("copy");
+        let from = d.join("src");
+        fs::create_dir_all(from.join("a/b")).unwrap();
+        fs::write(from.join("a/b/c.md"), "hi").unwrap();
+        let to = d.join("dst");
+        move_one(&from, &to).unwrap();
+        assert_eq!(fs::read_to_string(to.join("a/b/c.md")).unwrap(), "hi");
+    }
 }
