@@ -462,3 +462,53 @@ fn reports_where_each_element_sits_on_its_page() {
     let same: Vec<usize> = (1..els.len()).filter(|&i| r.element_pages[i] == r.element_last_pages[i - 1]).collect();
     assert!(same.iter().all(|&i| r.element_tops[i] > r.element_bottoms[i - 1]));
 }
+
+/// Simultaneous rows (`#sim`, as the frontend writes them) landing at every point on the page:
+/// no cue may be left at the foot of a page without its dialogue, and no speech split to a
+/// single line on either side of a break.
+fn sim_source(header: &str, direction: &str) -> (String, Vec<ElementSpan>) {
+    let words = "the quick brown fox jumps over the lazy dog and then some more words follow here";
+    let say = |n: usize| words.split(' ').cycle().take(n).collect::<Vec<_>>().join(" ");
+    let mut src = String::from(header);
+    let mut els = Vec::new();
+    let mut push = |src: &mut String, els: &mut Vec<ElementSpan>, kind: &str, prev: &str, text: String, sim: bool| {
+        let start = src.len();
+        let p = if prev == "none" { "none".to_string() } else { format!("\"{prev}\"") };
+        let s = if sim { ", sim: true" } else { "" };
+        src.push_str(&format!("#el(\"{kind}\", {p}{s})[#\"{text}\"]"));
+        els.push(ElementSpan { id: format!("e{}", els.len()), kind: kind.to_string(), start, end: src.len() });
+        if !sim {
+            src.push('\n');
+        }
+    };
+    push(&mut src, &mut els, "scene_heading", "none", "Scene 1".into(), false);
+    for i in 0..80 {
+        // Filler of varying length, so the rows land everywhere on the page.
+        push(&mut src, &mut els, direction, "scene_heading", say(i * 7 % 60 + 4), false);
+        let cols = 2 + i % 3;
+        src.push_str(&format!("#sim({cols}, "));
+        for c in 0..cols {
+            if c > 0 {
+                src.push_str(", ");
+            }
+            src.push('[');
+            push(&mut src, &mut els, "character", "none", ["ANNA", "BEN", "CY", "DEE"][c].into(), true);
+            push(&mut src, &mut els, "dialogue", "character", say((i * 11 + c * 9) % 45 + 3), true);
+            src.push(']');
+        }
+        src.push_str(")\n");
+    }
+    (src, els)
+}
+
+#[test]
+fn simultaneous_rows_have_no_orphans_or_stranded_cues() {
+    for (tmpl, direction) in [("stage-play", "direction"), ("screenplay", "action")] {
+        let header = format!("#import \"/mw/{tmpl}.typ\": *\n#show: conf.with(title: \"Test\")\n");
+        let (src, els) = sim_source(&header, direction);
+        let report = Engine::new().compile(&src, &els);
+        assert!(report.ok, "{tmpl} errors: {:?}", report.errors);
+        assert!(report.page_count > 5, "{tmpl} pages: {}", report.page_count);
+        assert!(report.issues.is_empty(), "{tmpl} issues: {:#?}", report.issues);
+    }
+}

@@ -67,8 +67,9 @@
   }
 }
 
-// Two to six characters speaking at once: one cell each, left to right.
-#let sim(cols, ..cells) = block(above: line-h, below: 0pt, width: 100%,
+// Two to six characters speaking at once: one cell each, left to right. The row is kept whole
+// on one page, so no cue is left at the foot of a page and no speech is split from its row.
+#let sim(cols, ..cells) = block(above: line-h, below: 0pt, width: 100%, breakable: false,
   grid(columns: (1fr,) * cols, column-gutter: 0.18in, align: top, ..cells.pos()))
 
 #let folder(title, depth, first: false) = {
