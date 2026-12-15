@@ -108,6 +108,13 @@ describe("normalising rows", () => {
     expect(normalizeSim(doc)).toEqual([-1, -1, -1]);
   });
 
+  it("keeps an empty cue that Enter just opened in a column of its own", () => {
+    const doc = [...cue("ANNA", 0), ...cue("BEN", 1), { type: "character", sim: 2, text: "" }];
+    expect(normalizeSim(doc, 4)).toEqual([0, 0, 1, 1, 2]);
+    // Not held (the cursor has gone): it folds into the column above, as a deletion leaves it.
+    expect(normalizeSim(doc)).toEqual([0, 0, 1, 1, 1]);
+  });
+
   it("leaves a well-formed row and normal lines alone", () => {
     const doc = [...cue("ANNA", 0), ...cue("BEN", 1), { type: "direction" }, ...cue("CY")];
     expect(normalizeSim(doc)).toEqual([0, 0, 1, 1, -1, -1, -1]);

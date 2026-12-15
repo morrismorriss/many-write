@@ -299,13 +299,30 @@ function setSim(tr: Transaction, line: TopLine, sim: number) {
 }
 
 /**
+ * The cue Enter has just opened beside a simultaneous row, while the cursor is on it. It keeps
+ * its own column even before it has a name; left empty, it goes away.
+ */
+const heldCueKey = new PluginKey<number | null>("mw-held-cue");
+
+/** The position of the held cue in `state`, if it is still a side cue with the cursor on it. */
+function heldCueIn(state: EditorState, pos: number | null): number | null {
+  if (pos === null) return null;
+  const node = state.doc.nodeAt(pos);
+  if (!node || node.type.name !== "element" || node.attrs.type !== "character" || ((node.attrs.sim as number) ?? -1) < 1) return null;
+  const { $from } = state.selection;
+  return $from.depth >= 1 && $from.before(1) === pos ? pos : null;
+}
+
+/**
  * Make the cue at `cuePos` (with the lines under it) a new speaker beside the
  * one above. Returns false when there is no speaker above or the row is full.
  */
-function joinCue(view: EditorView, cuePos: number, notify?: (message: string) => void): boolean {
+function joinCue(view: EditorView, cuePos: number, notify?: (message: string) => void, hold = false): boolean {
   const lines = topLines(view.state.doc);
   const group = speakerGroupAt(lines, lines.findIndex((l) => l.pos === cuePos));
   if (!group) return false;
+  // Already beside the speaker to its left (a cue Enter opened in a new column, say).
+  if ((lines[group.start].sim ?? -1) >= 1) return true;
   const join = joinColumn(lines, group.start);
   if (!join) {
     if (speakerGroupAt(lines, group.start - 1)) notify?.(`${MAX_TOGETHER} characters is the most who can speak at once.`);
@@ -317,6 +334,8 @@ function joinCue(view: EditorView, cuePos: number, notify?: (message: string) =>
   for (let k = group.start; k < group.end; k++) setSim(tr, lines[k], join.column);
   const cue = lines[group.start];
   tr.setSelection(TextSelection.create(tr.doc, cue.pos + 1 + lineText(cue.node).length));
+  // An empty cue keeps its new column until the name is typed.
+  if (hold) tr.setMeta(heldCueKey, cue.pos);
   view.dispatch(tr.scrollIntoView());
   return true;
 }
@@ -328,7 +347,7 @@ function startTogether(view: EditorView, notify?: (message: string) => void): bo
   if ($from.parent.type.name !== "element") return false;
   const type = $from.parent.attrs.type as ElementType;
   const pos = $from.before();
-  if (type === "character") return joinCue(view, pos, notify);
+  if (type === "character") return joinCue(view, pos, notify, !$from.parent.textContent.trim());
   if (isSpeechType(type)) {
     const lines = topLines(state.doc);
     const group = speakerGroupAt(lines, lines.findIndex((l) => l.pos === pos));
@@ -340,7 +359,7 @@ function startTogether(view: EditorView, notify?: (message: string) => void): bo
   }
   // An empty line of any type becomes the next speaker's cue, beside the one above.
   view.dispatch(state.tr.setNodeMarkup(pos, undefined, { ...$from.parent.attrs, type: "character", sim: -1 }));
-  return joinCue(view, pos, notify);
+  return joinCue(view, pos, notify, true);
 }
 
 // ------------------------------------------------------------- commands
@@ -667,7 +686,9 @@ function choose(view: EditorView, info: PopupInfo, i: number, opts: ScriptKeysOp
   const at = tr.selection.$from.end();
   const cueIndex = tr.selection.$from.index(0);
   const next = songAware(tr.doc, cueIndex + 1, template.afterEnter.character ?? "dialogue", template);
-  tr.split(at, 1, [{ type: view.state.schema.nodes.element, attrs: { type: next } }]);
+  // In a simultaneous row the dialogue stays in its speaker's column.
+  const cueSim = (tr.selection.$from.parent.attrs.sim as number) ?? -1;
+  tr.split(at, 1, [{ type: view.state.schema.nodes.element, attrs: { type: next, sim: cueSim } }]);
   tr.setSelection(TextSelection.create(tr.doc, at + 2));
   view.dispatch(tr.scrollIntoView());
   return true;
@@ -778,10 +799,20 @@ function handleEnter(view: EditorView, template: Template): boolean {
 
   const blank = !text.trim() || (type === "parenthetical" && text.trim() === "()");
   const sim = (node.attrs.sim as number) ?? -1;
-  // Enter on an empty line of a simultaneous row leaves the row (and moves on as usual).
+  // Enter on an empty line of a simultaneous row leaves the row: the empty line goes, and an
+  // ordinary, full-width cue opens just below the row. Enter again there cycles as usual.
   if (blank && sim >= 0 && state.selection.empty) {
-    const next = template.emptyCycle.length ? cycleNext(template.emptyCycle, type) : type;
-    view.dispatch(state.tr.setNodeMarkup(blockStart, undefined, { ...node.attrs, type: next, sim: -1 }).scrollIntoView());
+    const lines = topLines(state.doc);
+    const index = $pos.index(0);
+    const row = simRowAt(lines, index);
+    const rowEnd = row ? lines[row.end - 1].pos + lines[row.end - 1].size : blockStart + node.nodeSize;
+    const out = state.tr;
+    out.delete(blockStart, blockStart + node.nodeSize);
+    const end = out.mapping.map(rowEnd);
+    out.insert(end, state.schema.nodes.element.create({ type: "character", sim: -1 }));
+    out.setSelection(TextSelection.create(out.doc, end + 1));
+    out.setMeta(heldCueKey, null);
+    view.dispatch(out.scrollIntoView());
     return true;
   }
   // Enter on an empty list item nests it one level deeper (Backspace brings it back out);
@@ -813,14 +844,20 @@ function handleEnter(view: EditorView, template: Template): boolean {
   let nextType = atEnd ? (template.afterEnter[type] ?? type) : type;
   if (nextType === "todo_done") nextType = "todo";
   if (atEnd) nextType = songAware(tr.doc, $at.index(0) + 1, nextType, template);
-  // A simultaneous row carries the column through a cue and its speech. After the last
-  // speech of the column, Enter moves on below the row, ready for an ordinary cue.
+  // A simultaneous row carries the column through a cue and its speech. After the last speech
+  // of the rightmost column, Enter opens a cue in a new column beside it (Enter again on that
+  // empty cue leaves the row). Anywhere else, or with the row full, Enter moves on below the
+  // row, ready for an ordinary cue.
   if (sim >= 0 && atEnd && type !== "character" && nextType === "character") {
     const lines = topLines(tr.doc);
-    const row = simRowAt(lines, $at.index(0));
+    const index = $at.index(0);
+    const row = simRowAt(lines, index);
     if (row) {
       const end = lines[row.end - 1].pos + lines[row.end - 1].size;
-      tr.insert(end, state.schema.nodes.element.create({ type: "character" }));
+      const lastOfColumn = !lines.slice(index + 1, row.end).some((l) => (l.sim ?? -1) === sim);
+      const beside = lastOfColumn && sim === row.columns - 1 && row.columns < MAX_TOGETHER;
+      tr.insert(end, state.schema.nodes.element.create({ type: "character", sim: beside ? row.columns : -1 }));
+      if (beside) tr.setMeta(heldCueKey, end);
       view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 1)).scrollIntoView());
       return true;
     }
@@ -944,6 +981,18 @@ export const ScriptKeys = Extension.create<ScriptKeysOptions>({
   addProseMirrorPlugins() {
     const options = this.options;
     return [
+      new Plugin<number | null>({
+        key: heldCueKey,
+        state: {
+          init: () => null,
+          apply: (tr, value, _old, state) => {
+            const meta = tr.getMeta(heldCueKey) as number | null | undefined;
+            if (meta !== undefined) return meta;
+            if (value === null || (!tr.docChanged && !tr.selectionSet)) return value;
+            return heldCueIn(state, tr.mapping.map(value));
+          },
+        },
+      }),
       new Plugin<PopupState>({
         key: popupKey,
         state: {
@@ -1070,6 +1119,7 @@ export const ScriptKeys = Extension.create<ScriptKeysOptions>({
             if (text === "^" && type === "character" && $from.pos === $from.end()) {
               const lines = topLines(state.doc);
               const idx = lines.findIndex((l) => l.pos === $from.before());
+              if (idx >= 0 && (lines[idx].sim ?? -1) >= 1) return true;
               if (idx >= 0 && joinColumn(lines, idx)) {
                 joinCue(view, $from.before(), options.notify);
                 return true;
@@ -1120,7 +1170,20 @@ export const ScriptKeys = Extension.create<ScriptKeysOptions>({
           },
         },
         // Keep every line's type valid for the template (e.g. after pasting HTML).
-        appendTransaction(trs, _old, state) {
+        appendTransaction(trs, old, state) {
+          // A side cue opened by Enter and left empty goes away once the cursor leaves it.
+          const wasHeld = heldCueKey.getState(old) ?? null;
+          let dropped: Transaction | null = null;
+          if (wasHeld !== null && heldCueKey.getState(state) === null && !trs.some((t) => t.getMeta(heldCueKey) !== undefined)) {
+            let pos: number | null = wasHeld;
+            for (const t of trs) pos = pos === null ? null : t.mapping.mapResult(pos).deleted ? null : t.mapping.map(pos);
+            const node = pos === null ? null : state.doc.nodeAt(pos);
+            if (pos !== null && node?.type.name === "element" && node.attrs.type === "character" && !node.textContent.trim() && ((node.attrs.sim as number) ?? -1) >= 0) {
+              dropped = state.tr.delete(pos, pos + node.nodeSize);
+            }
+          }
+          // The rows are put right on the next round, once the empty cue is gone.
+          if (dropped) return dropped;
           if (!trs.some((t) => t.docChanged)) return null;
           const tmpl = options.getTemplate();
           const fallback: ElementType = tmpl.mode === "poem" ? "line" : tmpl.mode === "script" ? (hasType(tmpl, "action") ? "action" : "direction") : "paragraph";
@@ -1148,7 +1211,9 @@ export const ScriptKeys = Extension.create<ScriptKeysOptions>({
           // Keep simultaneous rows whole and numbered from the left after lines come and go.
           const fixSim = (tx: Transaction | null): Transaction | null => {
             const lines = topLines(tx ? tx.doc : state.doc);
-            const want = normalizeSim(lines);
+            const held = heldCueKey.getState(state) ?? null;
+            const heldPos = held === null ? null : tx ? tx.mapping.map(held) : held;
+            const want = normalizeSim(lines, lines.findIndex((l) => l.pos === heldPos));
             for (let i = 0; i < lines.length; i++) {
               if (lines[i].sim === want[i]) continue;
               tx ??= state.tr;

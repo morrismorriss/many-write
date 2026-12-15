@@ -30,6 +30,10 @@ const page = await browser.newPage({ viewport: { width: 1480, height: 920 }, dev
 page.on("pageerror", (e) => console.log("PAGE ERROR", e.message));
 
 const type = async (text) => page.keyboard.type(text, { delay: 5 });
+const sims = () => page.$$eval(".mw-editor > p.el", (ps) => ps.filter((p) => !p.className.includes("is-empty")).map((p) => p.dataset.sim ?? "-"));
+// Every line's column, empty ones included: "-" for a full-width line.
+const allSims = () => page.$$eval(".mw-editor > p.el", (ps) => ps.map((p) => p.dataset.sim ?? "-"));
+
 const pill = async () => (await page.getByTestId("type-pill").innerText()).trim();
 // Every line of a row carries a column: the two halves of the page start at grid lines 1 and 31.
 const columns = () =>
@@ -93,7 +97,18 @@ let laid = await layout();
 ok(laid.overlapping.length === 0, `no line is printed over another (${laid.overlapping.join(", ") || "clean"})`);
 ok(laid.order, "each cue stands above its own dialogue");
 await page.keyboard.press("Enter");
-ok((await pill()) === "Character", "the next cue is a line of its own again");
+ok((await pill()) === "Character", "Enter after the last speech opens a cue");
+cols = await columns();
+ok((await page.$$eval(".mw-editor > p[data-sim='2']", (ps) => ps.length)) === 1, `that cue stands in a new column beside the row (${cols.join(", ")})`);
+await page.keyboard.press("Enter");
+ok((await pill()) === "Character", "Enter on the empty side cue leaves the row, still on a cue");
+ok((await allSims()).at(-1) === "-", "and that cue is an ordinary, full-width line");
+await page.keyboard.press("Enter");
+ok((await pill()) === "Stage direction", "Enter again cycles the line types as usual");
+await page.keyboard.press("Enter");
+await page.keyboard.press("Enter");
+await page.keyboard.press("Enter");
+ok((await pill()) === "Character", "and back round to a cue");
 
 // ---- "/simultaneous" does the same, from the slash menu
 await type("Cy");
@@ -110,10 +125,19 @@ await type("Fourth.");
 await page.keyboard.press("Enter");
 await type("Eve");
 await type("^");
+ok((await pill()) === "Character", "a caret on a cue Enter already put beside the row changes nothing");
 await page.keyboard.press("Enter");
 await type("Fifth.");
 cols = await columns();
 ok(cols.join() === "1,1,31,31,1,1,21,21,41,41", `a third speaker makes a row of three, evenly spread, under the pair above (${cols.join(", ")})`);
+await page.keyboard.press("Enter");
+await page.keyboard.press("Enter");
+await type("Fay");
+await page.keyboard.press("Enter");
+ok((await pill()) === "Dialogue", "after leaving the row, a cue is followed by dialogue as usual");
+await type("Plain.");
+await page.keyboard.press("Enter");
+ok((await pill()) === "Character" && (await allSims()).at(-1) === "-", "and Enter after it opens an ordinary cue, not a column");
 laid = await layout();
 ok(laid.overlapping.length === 0, `the row of three does not overlap (${laid.overlapping.join(", ") || "clean"})`);
 await page.screenshot({ path: path.join(SHOTS, "simultaneous-rows.png") });
@@ -133,7 +157,6 @@ const selectLines = async (first, last) => {
   await page.mouse.move(b.x + b.width - 6, b.y + b.height / 2, { steps: 12 });
   await page.mouse.up();
 };
-const sims = () => page.$$eval(".mw-editor > p.el", (ps) => ps.filter((p) => !p.className.includes("is-empty")).map((p) => p.dataset.sim ?? "-"));
 
 await newProject("Test Drop");
 for (const step of ["Scene 1", "ENTER", "A quay at dawn.", "ENTER", "Anna", "ENTER", "Left.", "ENTER", "Ben", "^", "ENTER", "Right."]) {

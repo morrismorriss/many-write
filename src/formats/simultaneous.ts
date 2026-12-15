@@ -111,7 +111,10 @@ export function joinColumn(lines: SimLine[], cueIndex: number): { column: number
  * the cues stand, so a speaker taken out of a row closes up: three speakers become two, and a
  * pair left with one speaker goes back to plain, full-width lines.
  */
-export function normalizeSim(lines: SimLine[]): number[] {
+export function normalizeSim(lines: SimLine[], held = -1): number[] {
+  // `held` is the index of a cue just opened beside the row by Enter: it stands in its own
+  // column while it is still empty, so the writer has somewhere to type the name.
+  const blank = (k: number) => k !== held && isBlankCue(lines[k]);
   // Only a cue or a speaker's own lines can stand in a row; anything else ends it.
   const rows = lines.map((l) => ({ type: l.type, sim: l.type === "character" || isSpeechType(l.type) ? simOf(l) : -1 }));
   const out = rows.map((l) => l.sim);
@@ -126,12 +129,12 @@ export function normalizeSim(lines: SimLine[]): number[] {
     // deletion — belongs to the column above, so taking a name out closes the row up.
     const columns: Group[] = [];
     for (let k = row.start; k < row.end; ) {
-      if (rows[k].type !== "character" || isBlankCue(lines[k])) {
+      if (rows[k].type !== "character" || blank(k)) {
         k++;
         continue;
       }
       let end = k + 1;
-      while (end < row.end && (isSpeechType(rows[end].type) || isBlankCue(lines[end]))) end++;
+      while (end < row.end && (isSpeechType(rows[end].type) || blank(end))) end++;
       columns.push({ start: k, end });
       k = end;
     }
