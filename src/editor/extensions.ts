@@ -844,24 +844,9 @@ function handleEnter(view: EditorView, template: Template): boolean {
   let nextType = atEnd ? (template.afterEnter[type] ?? type) : type;
   if (nextType === "todo_done") nextType = "todo";
   if (atEnd) nextType = songAware(tr.doc, $at.index(0) + 1, nextType, template);
-  // A simultaneous row carries the column through a cue and its speech. After the last speech
-  // of the rightmost column, Enter opens a cue in a new column beside it (Enter again on that
-  // empty cue leaves the row). Anywhere else, or with the row full, Enter moves on below the
-  // row, ready for an ordinary cue.
-  if (sim >= 0 && atEnd && type !== "character" && nextType === "character") {
-    const lines = topLines(tr.doc);
-    const index = $at.index(0);
-    const row = simRowAt(lines, index);
-    if (row) {
-      const end = lines[row.end - 1].pos + lines[row.end - 1].size;
-      const lastOfColumn = !lines.slice(index + 1, row.end).some((l) => (l.sim ?? -1) === sim);
-      const beside = lastOfColumn && sim === row.columns - 1 && row.columns < MAX_TOGETHER;
-      tr.insert(end, state.schema.nodes.element.create({ type: "character", sim: beside ? row.columns : -1 }));
-      if (beside) tr.setMeta(heldCueKey, end);
-      view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 1)).scrollIntoView());
-      return true;
-    }
-  }
+  // In a simultaneous row, Enter after a speech opens another line below it in the same
+  // column (Tab changes its type). Enter on that line while it is empty leaves the row.
+  if (sim >= 0 && atEnd && type !== "character" && nextType === "character") nextType = type === "lyric" ? "lyric" : "dialogue";
   tr = tr.split(at, 1, [{ type: state.schema.nodes.element, attrs: { type: nextType, indent: isListType(nextType) ? indent : 0, sim } }]);
   // The new line's content starts two positions after the split point.
   tr = tr.setSelection(TextSelection.create(tr.doc, at + 2));

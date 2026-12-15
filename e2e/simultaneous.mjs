@@ -97,11 +97,14 @@ let laid = await layout();
 ok(laid.overlapping.length === 0, `no line is printed over another (${laid.overlapping.join(", ") || "clean"})`);
 ok(laid.order, "each cue stands above its own dialogue");
 await page.keyboard.press("Enter");
-ok((await pill()) === "Character", "Enter after the last speech opens a cue");
+ok((await pill()) === "Dialogue", "Enter after a speech in the row opens another line");
+await type("Again.");
 cols = await columns();
-ok((await page.$$eval(".mw-editor > p[data-sim='2']", (ps) => ps.length)) === 1, `that cue stands in a new column beside the row (${cols.join(", ")})`);
+ok(cols.join() === "1,1,31,31,31", `that line stays in the same column, below (${cols.join(", ")})`);
 await page.keyboard.press("Enter");
-ok((await pill()) === "Character", "Enter on the empty side cue leaves the row, still on a cue");
+ok((await pill()) === "Dialogue", "and so does the next");
+await page.keyboard.press("Enter");
+ok((await pill()) === "Character", "Enter on the empty line leaves the row, on a cue");
 ok((await allSims()).at(-1) === "-", "and that cue is an ordinary, full-width line");
 await page.keyboard.press("Enter");
 ok((await pill()) === "Stage direction", "Enter again cycles the line types as usual");
@@ -123,13 +126,13 @@ ok((await pill()) === "Character", "/simultaneous keeps the line a cue");
 await page.keyboard.press("Enter");
 await type("Fourth.");
 await page.keyboard.press("Enter");
+await page.keyboard.press("Enter");
 await type("Eve");
 await type("^");
-ok((await pill()) === "Character", "a caret on a cue Enter already put beside the row changes nothing");
 await page.keyboard.press("Enter");
 await type("Fifth.");
 cols = await columns();
-ok(cols.join() === "1,1,31,31,1,1,21,21,41,41", `a third speaker makes a row of three, evenly spread, under the pair above (${cols.join(", ")})`);
+ok(cols.join() === "1,1,31,31,31,1,1,21,21,41,41", `a third speaker makes a row of three, evenly spread, under the pair above (${cols.join(", ")})`);
 await page.keyboard.press("Enter");
 await page.keyboard.press("Enter");
 await type("Fay");
@@ -145,7 +148,7 @@ await page.screenshot({ path: path.join(SHOTS, "simultaneous-rows.png") });
 await page.waitForTimeout(1200);
 const duet = fs.readFileSync(path.join(DIR, "Test Duet", "manuscript", "01-act-one", "01-scene-1.md"), "utf8");
 ok(/^ANNA\nLeft\.$/m.test(duet), "the first speaker stays plain in the file");
-ok(/^BEN \^\nRight\.$/m.test(duet), "the second speaker is marked with a caret");
+ok(/^BEN \^\nRight\.\nAgain\.$/m.test(duet), "the second speaker is marked with a caret");
 ok(/^DEE \^\nFourth\.$/m.test(duet), "and so is the third");
 
 // ---- taking a speaker out closes the row up
@@ -172,7 +175,7 @@ const cut = fs.readFileSync(path.join(DIR, "Test Drop", "manuscript", "01-act-on
 ok(/^ANNA\nLeft\.$/m.test(cut) && !cut.includes("^"), "and the file has no caret left");
 
 await newProject("Test Cut");
-for (const step of ["Scene 1", "ENTER", "A quay at dawn.", "ENTER", "Anna", "ENTER", "Left.", "ENTER", "Ben", "^", "ENTER", "Right.", "ENTER", "Cy", "^", "ENTER", "Middle."]) {
+for (const step of ["Scene 1", "ENTER", "A quay at dawn.", "ENTER", "Anna", "ENTER", "Left.", "ENTER", "Ben", "^", "ENTER", "Right.", "ENTER", "ENTER", "Cy", "^", "ENTER", "Middle."]) {
   if (step === "ENTER") await page.keyboard.press("Enter");
   else await type(step);
 }
