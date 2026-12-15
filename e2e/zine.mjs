@@ -81,6 +81,7 @@ await page.getByTestId("zine-page").click({ position: { x: 5, y: 5 } });
 await sleep(1600);
 let md = fs.readFileSync(path.join(root, "manuscript/01-front-cover.md"), "utf8");
 ok(md.includes("x=15 y=29 w=70 h=22 size=12 font=serif align=left -->\nHello from the kitchen"), "a new text box is saved with its place");
+ok((await page.getByTestId("zine-box-1").innerText()) === "Hello from the kitchen", "the words show once when typing ends");
 
 // Drag it 60px right and 80px down.
 const box = page.getByTestId("zine-box-1");
@@ -132,6 +133,7 @@ await page.getByTestId("zine-page").click({ position: { x: 5, y: 5 } });
 await sleep(1600);
 md = fs.readFileSync(path.join(root, "manuscript/01-front-cover.md"), "utf8");
 ok(md.includes("-->\nHello _from_ the **kitchen**\nsecond line\n"), `only the selected words are marked (${JSON.stringify(md.split("-->").pop())})`);
+ok((await page.getByTestId("zine-box-1").innerText()) === "Hello from the kitchen\nsecond line", "after editing again, the words still show once");
 await page.screenshot({ path: path.join(SHOTS, "73-zine-marks.png") });
 
 // A new font: the poster face, which has one style.

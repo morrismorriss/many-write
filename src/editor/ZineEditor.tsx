@@ -788,7 +788,10 @@ function ZineBoxView({
           <div className="zine-missing">{block.src ? "Picture not found" : "No picture"}</div>
         )
       ) : editing ? (
+        // Its own element (key), so the words the browser typed into it are thrown away
+        // when typing ends, instead of staying next to the words drawn from the text.
         <div
+          key="typing"
           ref={areaRef}
           className="zine-text editable"
           style={textStyle}
@@ -824,7 +827,7 @@ function ZineBoxView({
           onBlur={onDoneEditing}
         />
       ) : (
-        <div ref={textRef} className={text ? "zine-text" : "zine-text placeholder"} style={textStyle}>
+        <div key="shown" ref={textRef} className={text ? "zine-text" : "zine-text placeholder"} style={textStyle}>
           {text
             ? block.runs.map((r, k) => (
                 <span key={k} style={{ fontWeight: r.bold ? 700 : undefined, fontStyle: r.italic ? "italic" : undefined, textDecoration: r.underline ? "underline" : undefined }}>
