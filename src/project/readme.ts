@@ -68,13 +68,15 @@ width (x, w) and height (y, h), then its text or picture. Comments are hidden
 in Obsidian and other markdown viewers. Boxes further down the file sit on top.
 
 \`\`\`
-<!-- zine text x=8 y=14 w=84 h=34 size=30 font=serif align=center bold -->
-THE KITCHEN ISSUE
+<!-- zine text x=8 y=14 w=84 h=34 size=30 font=serif align=center -->
+THE **KITCHEN** ISSUE
 
 <!-- zine image x=0 y=50 w=100 h=50 fit=cover -->
 ![](assets/kitchen-3f2a1c.jpg)
 \`\`\`
 
-Text boxes may also say \`rot=\` (degrees), \`italic\`, \`color=#rrggbb\` and
-\`bg=#rrggbb\`; fonts are \`serif\` or \`typewriter\`. Pictures are kept in \`assets/\`.
+Words are marked \`**bold**\`, \`*italic*\` or \`_underlined_\`. Text boxes may also
+say \`rot=\` (degrees), \`color=#rrggbb\` and \`bg=#rrggbb\`. Fonts: \`serif\`,
+\`typewriter\`, \`sans\`, \`display\`, \`poster\`, \`marker\` and \`worn\`.
+Pictures are kept in \`assets/\`.
 `;

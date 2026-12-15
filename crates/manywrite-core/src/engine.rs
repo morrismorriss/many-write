@@ -40,6 +40,18 @@ const BUNDLED_FONTS: &[&[u8]] = &[
     include_bytes!("../fonts/CourierPrime-Bold.ttf"),
     include_bytes!("../fonts/CourierPrime-Italic.ttf"),
     include_bytes!("../fonts/CourierPrime-BoldItalic.ttf"),
+    // Zine fonts (Google Fonts; SIL OFL 1.1 or Apache 2.0, licences beside them).
+    include_bytes!("../fonts/WorkSans-Regular.ttf"),
+    include_bytes!("../fonts/WorkSans-Bold.ttf"),
+    include_bytes!("../fonts/WorkSans-Italic.ttf"),
+    include_bytes!("../fonts/WorkSans-BoldItalic.ttf"),
+    include_bytes!("../fonts/PlayfairDisplay-Regular.ttf"),
+    include_bytes!("../fonts/PlayfairDisplay-Bold.ttf"),
+    include_bytes!("../fonts/PlayfairDisplay-Italic.ttf"),
+    include_bytes!("../fonts/PlayfairDisplay-BoldItalic.ttf"),
+    include_bytes!("../fonts/BebasNeue-Regular.ttf"),
+    include_bytes!("../fonts/PermanentMarker-Regular.ttf"),
+    include_bytes!("../fonts/SpecialElite-Regular.ttf"),
 ];
 
 struct FontStore {

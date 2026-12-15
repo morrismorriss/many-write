@@ -6,9 +6,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { ProjectStore } from "../project/store";
 import { useStore } from "../lib/useStore";
 import { call, imageUrl, isTauri, pickImage } from "../lib/backend";
-import type { Block } from "../formats/markdown";
+import type { Block, Run } from "../formats/markdown";
 import {
   DEFAULT_TEXT_SIZE,
+  mergeRuns,
   newImageBlock,
   newTextBlock,
   pageLabel,
@@ -70,6 +71,70 @@ function textOf(b: Block): string {
   return b.runs.map((r) => r.text).join("");
 }
 
+type Mark = "bold" | "italic" | "underline";
+const MARK_COMMAND: Record<Mark, string> = { bold: "bold", italic: "italic", underline: "underline" };
+
+const escapeHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Runs as the HTML the rich text box edits: <b>, <i>, <u> and <br>. */
+function runsToHtml(runs: Run[]): string {
+  let html = runs
+    .map((r) => {
+      let h = escapeHtml(r.text).replace(/\n/g, "<br>");
+      if (r.underline) h = `<u>${h}</u>`;
+      if (r.italic) h = `<i>${h}</i>`;
+      if (r.bold) h = `<b>${h}</b>`;
+      return h;
+    })
+    .join("");
+  // A line break at the very end only shows with a second one after it.
+  if (html.endsWith("<br>") || html.endsWith("<br></b>") || html.endsWith("<br></i>") || html.endsWith("<br></u>")) html += "<br>";
+  return html;
+}
+
+/** Read the rich text box back into runs. Browsers may add <div>s, <span style>s or <strong>s; all are understood. */
+function domToRuns(root: HTMLElement): Run[] {
+  const runs: Run[] = [];
+  const walk = (node: Node, marks: { bold: boolean; italic: boolean; underline: boolean }) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = (node.textContent ?? "").replace(/\u00a0/g, " ");
+      if (text) runs.push({ text, ...(marks.bold ? { bold: true } : {}), ...(marks.italic ? { italic: true } : {}), ...(marks.underline ? { underline: true } : {}) });
+      return;
+    }
+    if (!(node instanceof HTMLElement)) return;
+    if (node.tagName === "BR") {
+      runs.push({ text: "\n" });
+      return;
+    }
+    const st = node.style;
+    const weight = st.fontWeight;
+    const next = {
+      bold: (marks.bold || ["B", "STRONG"].includes(node.tagName) || weight === "bold" || Number(weight) >= 600) && weight !== "normal" && !(Number(weight) > 0 && Number(weight) < 600),
+      italic: (marks.italic || ["I", "EM"].includes(node.tagName) || st.fontStyle === "italic") && st.fontStyle !== "normal",
+      underline: marks.underline || node.tagName === "U" || /underline/.test(st.textDecoration || st.textDecorationLine || ""),
+    };
+    // A block (a <div> the browser made for a new line) starts on a new line.
+    const block = node !== root && (node.tagName === "DIV" || node.tagName === "P");
+    if (block && runs.length && !runs[runs.length - 1].text.endsWith("\n")) runs.push({ text: "\n" });
+    node.childNodes.forEach((c) => walk(c, next));
+  };
+  walk(root, { bold: false, italic: false, underline: false });
+  // The extra break that makes a final line break show is not part of the text.
+  const merged = mergeRuns(runs);
+  const last = merged[merged.length - 1];
+  if (last && root.lastChild?.nodeName === "BR" && last.text.endsWith("\n")) {
+    last.text = last.text.slice(0, -1);
+    if (!last.text) merged.pop();
+  }
+  return merged;
+}
+
+/** Every word has the mark. */
+function allMarked(runs: Run[], mark: Mark): boolean {
+  const words = runs.filter((r) => r.text.trim());
+  return words.length > 0 && words.every((r) => r[mark]);
+}
+
 function withBox(b: Block, patch: Partial<ZineBox>): Block {
   return { ...b, box: { ...(b.box as ZineBox), ...patch } };
 }
@@ -108,6 +173,8 @@ export function ZineEditor({ store, docId, header }: Props) {
   const [scale, setScale] = useState(96); // screen pixels per inch
   const [guides, setGuides] = useState<{ v: number[]; h: number[] }>({ v: [], h: [] });
   const [dropping, setDropping] = useState(false);
+  /** While typing in a box: which marks the selection has, for the toolbar. */
+  const [caretMarks, setCaretMarks] = useState<Record<Mark, boolean>>({ bold: false, italic: false, underline: false });
   const [, setFontsReady] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -118,6 +185,33 @@ export function ZineEditor({ store, docId, header }: Props) {
   useEffect(() => {
     void loadZineFonts().then(() => setFontsReady((n) => n + 1));
   }, []);
+
+  useEffect(() => {
+    if (editing === null) return;
+    const read = () =>
+      setCaretMarks({ bold: document.queryCommandState("bold"), italic: document.queryCommandState("italic"), underline: document.queryCommandState("underline") });
+    read();
+    document.addEventListener("selectionchange", read);
+    return () => document.removeEventListener("selectionchange", read);
+  }, [editing]);
+
+  /**
+   * Bold, italic or underline: while typing, on the selected words (or what is
+   * typed next); otherwise on every word in the selected box.
+   */
+  const toggleMark = (mark: Mark) => {
+    if (selected === null) return;
+    if (editing === selected) {
+      document.execCommand("styleWithCSS", false, "false");
+      document.execCommand(MARK_COMMAND[mark]);
+      return;
+    }
+    const b = blocksRef.current[selected];
+    if (!b || b.type === "image") return;
+    const on = !allMarked(b.runs, mark);
+    const runs = mergeRuns(b.runs.map((r) => ({ ...r, [mark]: on || undefined })));
+    commit(blocksRef.current.map((x, k) => (k === selected ? { ...x, runs } : x)));
+  };
 
   // A different page: start fresh.
   useEffect(() => {
@@ -465,6 +559,14 @@ export function ZineEditor({ store, docId, header }: Props) {
         onAddText={() => addText("", undefined, true)}
         onAddImage={() => void pickAndAddImage()}
         onPatch={(patch) => selected !== null && patchBox(selected, patch)}
+        marks={
+          sel && sel.type !== "image"
+            ? editing === selected
+              ? caretMarks
+              : { bold: allMarked(sel.runs, "bold"), italic: allMarked(sel.runs, "italic"), underline: allMarked(sel.runs, "underline") }
+            : null
+        }
+        onMark={toggleMark}
         onDelete={() => selected !== null && remove(selected)}
         onDuplicate={() => selected !== null && duplicate(selected)}
         onRestack={(to) => selected !== null && restack(selected, to)}
@@ -541,8 +643,8 @@ export function ZineEditor({ store, docId, header }: Props) {
                     setEditing(i);
                   }
                 }}
-                onText={(text, first) => {
-                  const next = blocksRef.current.map((x, k) => (k === i ? { ...x, runs: text ? [{ text }] : [] } : x));
+                onText={(runs, first) => {
+                  const next = blocksRef.current.map((x, k) => (k === i ? { ...x, runs } : x));
                   commit(next, first);
                 }}
                 onDoneEditing={() => {
@@ -603,14 +705,14 @@ function ZineBoxView({
   editing: boolean;
   onPointerDown: (e: React.PointerEvent, handle?: Handle) => void;
   onEdit: () => void;
-  onText: (text: string, first: boolean) => void;
+  onText: (runs: Run[], first: boolean) => void;
   onDoneEditing: () => void;
 }) {
   const box = block.box!;
   const [url, setUrl] = useState<string | null>(null);
   const [overflow, setOverflow] = useState(false);
   const textRef = useRef<HTMLDivElement>(null);
-  const areaRef = useRef<HTMLTextAreaElement>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
   const typed = useRef(false);
 
   useEffect(() => {
@@ -629,11 +731,17 @@ function ZineBoxView({
     if (!editing) return;
     typed.current = false;
     const a = areaRef.current;
-    if (a) {
-      a.focus();
-      a.setSelectionRange(a.value.length, a.value.length);
-    }
-  }, [editing]);
+    if (!a) return;
+    // The box is edited as HTML the browser owns until editing ends; it is read back on every change.
+    a.innerHTML = runsToHtml(block.runs);
+    a.focus();
+    const range = document.createRange();
+    range.selectNodeContents(a);
+    range.collapse(false);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Text that runs past the bottom of its box is flagged (it prints that way too).
   useLayoutEffect(() => {
@@ -647,8 +755,6 @@ function ZineBoxView({
     fontFamily: font.css,
     fontSize: ((box.size ?? DEFAULT_TEXT_SIZE) * scale) / 72,
     lineHeight: ZINE_LINE_HEIGHT,
-    fontWeight: box.bold ? 700 : 400,
-    fontStyle: box.italic ? "italic" : "normal",
     textAlign: box.align ?? "left",
     color: box.color ?? "#000000",
   };
@@ -682,23 +788,50 @@ function ZineBoxView({
           <div className="zine-missing">{block.src ? "Picture not found" : "No picture"}</div>
         )
       ) : editing ? (
-        <textarea
+        <div
           ref={areaRef}
-          className="zine-text"
+          className="zine-text editable"
           style={textStyle}
-          value={text}
+          contentEditable
+          suppressContentEditableWarning
           spellCheck
-          placeholder="Type here"
+          role="textbox"
+          aria-multiline="true"
+          data-placeholder="Type here"
           data-testid="zine-textarea"
-          onChange={(e) => {
-            onText(e.target.value, !typed.current);
+          onInput={(e) => {
+            onText(domToRuns(e.currentTarget), !typed.current);
             typed.current = true;
+          }}
+          onKeyDown={(e) => {
+            const mod = e.metaKey || e.ctrlKey;
+            const key = e.key.toLowerCase();
+            if (mod && (key === "b" || key === "i" || key === "u")) {
+              e.preventDefault();
+              document.execCommand("styleWithCSS", false, "false");
+              document.execCommand(key === "b" ? "bold" : key === "i" ? "italic" : "underline");
+            } else if (e.key === "Enter") {
+              // A line break, not a new <div>.
+              e.preventDefault();
+              document.execCommand("insertLineBreak");
+            }
+          }}
+          onPaste={(e) => {
+            // Pasted text comes in plain; marks are added here.
+            e.preventDefault();
+            document.execCommand("insertText", false, e.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n"));
           }}
           onBlur={onDoneEditing}
         />
       ) : (
         <div ref={textRef} className={text ? "zine-text" : "zine-text placeholder"} style={textStyle}>
-          {text || "Double-click to type"}
+          {text
+            ? block.runs.map((r, k) => (
+                <span key={k} style={{ fontWeight: r.bold ? 700 : undefined, fontStyle: r.italic ? "italic" : undefined, textDecoration: r.underline ? "underline" : undefined }}>
+                  {r.text}
+                </span>
+              ))
+            : "Double-click to type"}
         </div>
       )}
       {selected && !editing && (
@@ -722,6 +855,8 @@ function ZineToolbar({
   onAddText,
   onAddImage,
   onPatch,
+  marks,
+  onMark,
   onDelete,
   onDuplicate,
   onRestack,
@@ -730,6 +865,9 @@ function ZineToolbar({
   onAddText: () => void;
   onAddImage: () => void;
   onPatch: (patch: Partial<ZineBox>) => void;
+  /** The marks of the selected words (or the whole box); null when no text box is selected. */
+  marks: Record<Mark, boolean> | null;
+  onMark: (mark: Mark) => void;
   onDelete: () => void;
   onDuplicate: () => void;
   onRestack: (to: "front" | "back" | "forward" | "backward") => void;
@@ -764,12 +902,29 @@ function ZineToolbar({
                 </option>
               ))}
           </select>
-          <button className={box.bold ? "icon-btn on" : "icon-btn"} aria-pressed={!!box.bold} onClick={() => onPatch({ bold: !box.bold || undefined })} title="Bold">
-            <b>B</b>
-          </button>
-          <button className={box.italic ? "icon-btn on" : "icon-btn"} aria-pressed={!!box.italic} onClick={() => onPatch({ italic: !box.italic || undefined })} title="Italic">
-            <i>I</i>
-          </button>
+          {(
+            [
+              ["bold", "Bold", <b key="b">B</b>],
+              ["italic", "Italic", <i key="i">I</i>],
+              ["underline", "Underline", <u key="u">U</u>],
+            ] as const
+          ).map(([mark, label, icon]) => {
+            const plain = !ZINE_FONTS[(box.font ?? "serif") as ZineFont]?.styles && mark !== "underline";
+            return (
+              <button
+                key={mark}
+                className={marks?.[mark] ? "icon-btn on" : "icon-btn"}
+                aria-pressed={!!marks?.[mark]}
+                // Keep the selection in the text box while clicking.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onMark(mark)}
+                title={`${label} (${MOD}${mark[0].toUpperCase()}): select words to mark only them${plain ? `. ${ZINE_FONTS[box.font as ZineFont].label} has no ${mark} style, so it prints regular` : ""}`}
+                data-testid={`zine-${mark}`}
+              >
+                {icon}
+              </button>
+            );
+          })}
           <div className="segmented" role="group" aria-label="Alignment">
             {(["left", "center", "right"] as const).map((a) => (
               <button key={a} className={(box.align ?? "left") === a ? "on" : ""} onClick={() => onPatch({ align: a })} title={`Align ${a}`}>

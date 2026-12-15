@@ -205,6 +205,17 @@ export function parseInline(src: string, { notes = false }: { notes?: boolean } 
         continue;
       }
     }
+    // `***both***`: bold and italic open (or close) together.
+    if (c === "*" && src[i + 1] === "*" && src[i + 2] === "*" && src[i + 3] !== "*") {
+      const closing = state.bold && state.italic;
+      if (closing || (!state.bold && !state.italic && src.indexOf("***", i + 3) > i + 3)) {
+        flush();
+        state.bold = !closing;
+        state.italic = !closing;
+        i += 2;
+        continue;
+      }
+    }
     if (c === "*" && src[i + 1] === "*") {
       if (state.bold || hasClosing("**", i + 2)) {
         flush();

@@ -70,7 +70,7 @@ await page.getByTestId("zine-editor").waitFor();
 const files = fs.readdirSync(path.join(root, "manuscript")).sort();
 ok(files.length === 8 && files[0] === "01-front-cover.md" && files[7] === "08-back-cover.md", `a new zine has 8 pages (${files.join(", ")})`);
 const cover = fs.readFileSync(path.join(root, "manuscript/01-front-cover.md"), "utf8");
-ok(/^<!-- zine text .*size=30 .*bold -->\nTest Zine\n$/.test(cover), "the cover starts with the title");
+ok(/^<!-- zine text .*size=30 .*-->\n\*\*Test Zine\*\*\n$/.test(cover), "the cover starts with the title, in bold");
 ok((await page.getByTestId("zine-page-label").innerText()).startsWith("Front cover"), "the page label names the cover");
 
 // Type in a new text box.
@@ -98,19 +98,49 @@ const ex = 15 + (60 / pg.width) * 100;
 const ey = 29 + (80 / pg.height) * 100;
 ok(m && Math.abs(Number(m[1]) - ex) < 0.6 && Math.abs(Number(m[2]) - ey) < 0.6, `dragging moves the box (x=${m?.[1]} ≈ ${ex.toFixed(1)}, y=${m?.[2]} ≈ ${ey.toFixed(1)})`);
 
-// Make it bold and bigger from the toolbar.
+// Make it bigger, and bold every word from the toolbar (the box is selected, not being typed in).
 await page.getByTestId("zine-size").selectOption("18");
-await page.getByTitle("Bold").click();
+await page.getByTestId("zine-bold").click();
 await sleep(1600);
 md = fs.readFileSync(path.join(root, "manuscript/01-front-cover.md"), "utf8");
-ok(/size=18 font=serif align=left bold -->\nHello from the kitchen/.test(md), "size and bold are saved");
+ok(/size=18 font=serif align=left -->\n\*\*Hello from the kitchen\*\*\n/.test(md), "size, and bold on the whole box, are saved");
 
-// Undo puts it back to regular weight.
+// Undo takes the bold back off.
 await page.getByTestId("zine-page").focus();
 await page.keyboard.press("Control+z");
 await sleep(1600);
 md = fs.readFileSync(path.join(root, "manuscript/01-front-cover.md"), "utf8");
-ok(/size=18 font=serif align=left -->\nHello from the kitchen/.test(md), "undo takes back the last change");
+ok(/size=18 font=serif align=left -->\nHello from the kitchen\n/.test(md), "undo takes back the last change");
+
+// Mark single words while typing: select "kitchen" and press Ctrl+B, then "from" and underline it from the toolbar.
+await page.getByTestId("zine-box-1").dblclick();
+await page.getByTestId("zine-textarea").waitFor();
+await page.keyboard.press("End");
+for (let i = 0; i < 7; i++) await page.keyboard.press("Shift+ArrowLeft");
+await page.keyboard.press("Control+b");
+ok(await page.getByTestId("zine-bold").evaluate((b) => b.classList.contains("on")), "the toolbar shows the selected word is bold");
+await page.keyboard.press("Home");
+for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowRight");
+await page.getByTestId("zine-underline").click();
+await page.keyboard.press("End");
+await page.keyboard.press("Enter");
+// Typing on after a bold word carries on in bold, as in any word processor: turn it off first.
+await page.keyboard.press("Control+b");
+await page.keyboard.type("second line", { delay: 3 });
+await page.getByTestId("zine-page").click({ position: { x: 5, y: 5 } });
+await sleep(1600);
+md = fs.readFileSync(path.join(root, "manuscript/01-front-cover.md"), "utf8");
+ok(md.includes("-->\nHello _from_ the **kitchen**\nsecond line\n"), `only the selected words are marked (${JSON.stringify(md.split("-->").pop())})`);
+await page.screenshot({ path: path.join(SHOTS, "73-zine-marks.png") });
+
+// A new font: the poster face, which has one style.
+await page.getByTestId("zine-box-1").click();
+await page.getByTestId("zine-font").selectOption("poster");
+await sleep(1600);
+md = fs.readFileSync(path.join(root, "manuscript/01-front-cover.md"), "utf8");
+ok(/size=18 font=poster align=left -->/.test(md), "the font is saved");
+ok((await page.getByTestId("zine-bold").getAttribute("title")).includes("Bebas Neue has no bold style"), "the toolbar says a one-style font prints bold as regular");
 
 // Drop a picture on the back cover.
 await page.getByRole("button", { name: "Next page" }).first().click();

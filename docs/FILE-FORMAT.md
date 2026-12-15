@@ -116,9 +116,9 @@ from its top left, so a page keeps its look if the zine changes size. Boxes
 later in the file sit on top of earlier ones.
 
 ```
-<!-- zine text x=8 y=14 w=84 h=34 size=30 font=serif align=center bold -->
-THE KITCHEN ISSUE
-no. 1
+<!-- zine text x=8 y=14 w=84 h=34 size=30 font=serif align=center -->
+THE **KITCHEN** ISSUE
+no. *1*
 
 <!-- zine image x=0 y=50 w=100 h=50 fit=cover -->
 ![](assets/kitchen-3f2a1c.jpg)
@@ -129,13 +129,17 @@ no. 1
 | `x y w h` | all | Place and size, in percent of the page |
 | `rot` | all | Rotation in degrees, clockwise |
 | `size` | text | Type size in points |
-| `font` | text | `serif` (Libertinus Serif) or `typewriter` (Courier Prime) |
+| `font` | text | `serif` (Libertinus Serif), `typewriter` (Courier Prime), `sans` (Work Sans), `display` (Playfair Display), `poster` (Bebas Neue), `marker` (Permanent Marker) or `worn` (Special Elite) |
 | `align` | text | `left`, `center` or `right` |
-| `bold`, `italic` | text | The whole box |
 | `color`, `bg` | text | Text colour and fill behind it, `#rrggbb` |
 | `fit` | image | `cover` crops the picture to fill the box; `contain` shows all of it |
 
-A text box's text is kept exactly, line breaks and spaces included. Text before
+A text box's text is kept exactly, line breaks and spaces included. Single
+words are marked as in other files: `**bold**`, `*italic*`, `_underline_`,
+`***bold italic***`; marks are closed at the end of each line. (Older pages
+may say `bold` or `italic` in the comment: that marks every word in the box.)
+Bebas Neue, Permanent Marker and Special Elite have one style only, so bold and
+italic words in them print regular (underline still shows). Text before
 the first comment (written in another app) becomes a text box covering most of
 the page. A line of text that would read as a box comment is written with a
 backslash in front. The comments are hidden in Obsidian and other markdown

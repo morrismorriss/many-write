@@ -615,3 +615,14 @@ They turn to the audience.
     expect(inSong(["scene_heading", "character"], 2)).toBe(false);
   });
 });
+
+describe("bold and italic together", () => {
+  it("reads ***both*** back as bold italic", () => {
+    const runs = [{ text: "a " }, { text: "both", bold: true, italic: true }, { text: " b" }];
+    expect(serializeRuns(runs)).toBe("a ***both*** b");
+    expect(parseInline("a ***both*** b")).toEqual(runs);
+  });
+  it("leaves a lone *** as text", () => {
+    expect(parseInline("a *** b")).toEqual([{ text: "a *** b" }]);
+  });
+});

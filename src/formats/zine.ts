@@ -5,8 +5,8 @@
 // says where it sits (as a percentage of the page, so a box keeps its place if
 // the zine changes size), followed by its text or picture:
 //
-//   <!-- zine text x=10 y=8 w=80 h=20 size=28 font=serif align=center bold -->
-//   THE KITCHEN ISSUE
+//   <!-- zine text x=10 y=8 w=80 h=20 size=28 font=serif align=center -->
+//   THE **KITCHEN** _ISSUE_
 //
 //   <!-- zine image x=0 y=35 w=100 h=65 fit=cover -->
 //   ![](assets/kitchen-3f2a1c.jpg)
@@ -14,8 +14,10 @@
 // The comments are hidden in Obsidian and any markdown viewer, so a page still
 // reads as its words and pictures. Boxes later in the file sit on top.
 
-// Types only: markdown.ts imports this file to read and write zine pages.
-import type { Block, ParsedDoc } from "./markdown";
+// markdown.ts imports this file to read and write zine pages; the inline
+// helpers it lends back are only called at run time, so the cycle is harmless.
+import type { Block, ParsedDoc, Run } from "./markdown";
+import { parseInline, serializeRuns } from "./markdown";
 
 const blockText = (b: Block) => b.runs.map((r) => r.text).join("");
 
@@ -95,9 +97,15 @@ export function zineLayout(id: string | undefined): ZineLayoutInfo {
 }
 
 /** The fonts a zine can use. Both are bundled with the typesetter, so the page on screen matches the print. */
+/** `styles: false`: the font has one style only, so bold and italic print as regular (on screen too). */
 export const ZINE_FONTS = {
-  serif: { label: "Serif", typst: "Libertinus Serif", cssFamily: "MW Zine Serif", css: "'MW Zine Serif', 'Literata', Georgia, serif" },
-  typewriter: { label: "Typewriter", typst: "Courier Prime", cssFamily: "MW Zine Typewriter", css: "'MW Zine Typewriter', 'Courier Prime', 'Courier New', monospace" },
+  serif: { label: "Libertinus Serif", typst: "Libertinus Serif", cssFamily: "MW Zine Serif", css: "'MW Zine Serif', 'Literata', Georgia, serif", styles: true },
+  typewriter: { label: "Courier Prime", typst: "Courier Prime", cssFamily: "MW Zine Typewriter", css: "'MW Zine Typewriter', 'Courier Prime', 'Courier New', monospace", styles: true },
+  sans: { label: "Work Sans", typst: "Work Sans", cssFamily: "MW Zine Sans", css: "'MW Zine Sans', 'Inter', sans-serif", styles: true },
+  display: { label: "Playfair Display", typst: "Playfair Display", cssFamily: "MW Zine Display", css: "'MW Zine Display', Georgia, serif", styles: true },
+  poster: { label: "Bebas Neue", typst: "Bebas Neue", cssFamily: "MW Zine Poster", css: "'MW Zine Poster', Impact, sans-serif", styles: false },
+  marker: { label: "Permanent Marker", typst: "Permanent Marker", cssFamily: "MW Zine Marker", css: "'MW Zine Marker', cursive", styles: false },
+  worn: { label: "Special Elite", typst: "Special Elite", cssFamily: "MW Zine Worn", css: "'MW Zine Worn', 'Courier Prime', monospace", styles: false },
 } as const;
 export type ZineFont = keyof typeof ZINE_FONTS;
 
@@ -116,8 +124,6 @@ export interface ZineBox {
   size?: number;
   font?: ZineFont;
   align?: "left" | "center" | "right";
-  bold?: boolean;
-  italic?: boolean;
   /** Text colour, "#rrggbb". */
   color?: string;
   /** Fill behind the text, "#rrggbb". */
@@ -164,7 +170,7 @@ export function round(n: number): number {
 /** A new zine's front cover: its title, big, with the author under it. */
 export function zineCoverStarter(title: string, author: string): string {
   const blocks: Block[] = [
-    { type: "paragraph", runs: [{ text: title.trim() || "Untitled" }], box: { x: 8, y: 14, w: 84, h: 34, size: 30, font: "serif", align: "center", bold: true } },
+    { type: "paragraph", runs: [{ text: title.trim() || "Untitled", bold: true }], box: { x: 8, y: 14, w: 84, h: 34, size: 30, font: "serif", align: "center" } },
   ];
   if (author.trim()) blocks.push({ type: "paragraph", runs: [{ text: author.trim() }], box: { x: 15, y: 78, w: 70, h: 8, size: 11, font: "typewriter", align: "center" } });
   return serializeZine({ blocks, frontMatter: null });
@@ -203,10 +209,8 @@ function boxFrom(kind: "text" | "image", a: Record<string, string>): ZineBox {
     return box;
   }
   box.size = clamp(num(a.size, DEFAULT_TEXT_SIZE), 4, 200);
-  box.font = a.font === "typewriter" ? "typewriter" : "serif";
+  box.font = a.font && Object.hasOwn(ZINE_FONTS, a.font) ? (a.font as ZineFont) : "serif";
   box.align = a.align === "center" || a.align === "right" ? a.align : "left";
-  if (a.bold) box.bold = true;
-  if (a.italic) box.italic = true;
   if (a.color && COLOR_RE.test(a.color)) box.color = a.color.toLowerCase();
   if (a.bg && COLOR_RE.test(a.bg)) box.bg = a.bg.toLowerCase();
   return box;
@@ -240,6 +244,61 @@ function safeEncode(s: string): string {
   }
 }
 
+/**
+ * A text box's words, with `**bold**`, `*italic*` and `_underline_` marks.
+ * Each line is read on its own, so a mark never runs on past a line break.
+ */
+export function parseZineText(text: string): Run[] {
+  const runs: Run[] = [];
+  text.split("\n").forEach((line, i) => {
+    if (i) runs.push({ text: "\n" });
+    runs.push(...parseInline(line));
+  });
+  // A line break between two runs with the same marks takes them, so a bold
+  // phrase over two lines stays one run.
+  const same = (a?: Run, b?: Run) => !!a && !!b && !!a.bold === !!b.bold && !!a.italic === !!b.italic && !!a.underline === !!b.underline;
+  runs.forEach((r, i) => {
+    if (r.text === "\n" && same(runs[i - 1], runs[i + 1])) Object.assign(r, { ...runs[i - 1], text: "\n" });
+  });
+  return mergeRuns(runs);
+}
+
+/** The marks are closed at every line break, so each line reads well in any markdown viewer. */
+export function serializeZineText(runs: Run[]): string {
+  return splitLines(runs)
+    .map((line) => serializeRuns(line))
+    .join("\n");
+}
+
+/** Runs cut at line breaks: one list per line, without the breaks. */
+export function splitLines(runs: Run[]): Run[][] {
+  const lines: Run[][] = [[]];
+  for (const r of runs) {
+    if (r.note) continue;
+    r.text.split("\n").forEach((piece, k) => {
+      if (k) lines.push([]);
+      if (piece) lines[lines.length - 1].push({ ...r, text: piece });
+    });
+  }
+  return lines;
+}
+
+/** Neighbouring runs with the same marks become one; empty runs go. */
+export function mergeRuns(runs: Run[]): Run[] {
+  const out: Run[] = [];
+  for (const r of runs) {
+    if (!r.text) continue;
+    const run: Run = { text: r.text };
+    if (r.bold) run.bold = true;
+    if (r.italic) run.italic = true;
+    if (r.underline) run.underline = true;
+    const last = out[out.length - 1];
+    if (last && !!last.bold === !!run.bold && !!last.italic === !!run.italic && !!last.underline === !!run.underline) last.text += run.text;
+    else out.push(run);
+  }
+  return out;
+}
+
 export function parseZine(frontMatter: string | null, body: string): ParsedDoc {
   const blocks: Block[] = [];
   const lines = body.split("\n");
@@ -251,7 +310,7 @@ export function parseZine(frontMatter: string | null, body: string): ParsedDoc {
     buf = [];
     if (kind === null) {
       // Text written before the first box (by hand, or in another app): a text box of its own.
-      if (content.length) blocks.push({ type: "paragraph", runs: [{ text: content.join("\n") }], box: boxFrom("text", { x: "10", y: "10", w: "80", h: "80" }) });
+      if (content.length) blocks.push({ type: "paragraph", runs: parseZineText(content.join("\n")), box: boxFrom("text", { x: "10", y: "10", w: "80", h: "80" }) });
       return;
     }
     const joined = content.join("\n");
@@ -259,7 +318,10 @@ export function parseZine(frontMatter: string | null, body: string): ParsedDoc {
     if (img) {
       blocks.push({ type: "image", runs: img[1] ? [{ text: img[1] }] : [], src: safeDecode(img[2].trim()), box: boxFrom("image", attrs) });
     } else {
-      blocks.push({ type: "paragraph", runs: joined ? [{ text: joined }] : [], box: boxFrom("text", attrs) });
+      // Older pages said `bold` or `italic` on the whole box: that is now a mark on all its words.
+      let runs = parseZineText(joined);
+      if (attrs.bold || attrs.italic) runs = mergeRuns(runs.map((r) => ({ ...r, ...(attrs.bold ? { bold: true } : {}), ...(attrs.italic ? { italic: true } : {}) })));
+      blocks.push({ type: "paragraph", runs, box: boxFrom("text", attrs) });
     }
   };
   for (const line of lines) {
@@ -285,8 +347,6 @@ function attrsOf(b: Block): string {
     return parts.join(" ");
   }
   parts.push(`size=${round(box.size ?? DEFAULT_TEXT_SIZE)}`, `font=${box.font ?? "serif"}`, `align=${box.align ?? "left"}`);
-  if (box.bold) parts.push("bold");
-  if (box.italic) parts.push("italic");
   if (box.color) parts.push(`color=${box.color}`);
   if (box.bg) parts.push(`bg=${box.bg}`);
   return parts.join(" ");
@@ -298,7 +358,7 @@ export function serializeZine(doc: ParsedDoc): string {
     if (b.type === "image") {
       out.push(`<!-- zine image ${attrsOf(b)} -->\n![${blockText(b).replace(/[[\]\n]/g, "")}](${safeEncode(b.src ?? "")})`);
     } else {
-      const text = blockText(b).split("\n").map(escapeLine).join("\n");
+      const text = serializeZineText(b.runs).split("\n").map(escapeLine).join("\n");
       out.push(`<!-- zine text ${attrsOf(b)} -->${text ? "\n" + text : ""}`);
     }
   }
@@ -411,11 +471,20 @@ function str(s: string): string {
 
 const inch = (n: number) => `${Math.round(n * 10000) / 10000}in`;
 
-/** Text in Typst string literals, line breaks kept, so nothing typed is read as code. */
-function textMarkup(t: string): string {
-  return t
-    .split("\n")
-    .map((line) => (line ? `#${str(line.replace(/\t/g, "    ").replace(/ {2,}/g, (m) => " ".repeat(m.length)).replace(/^ /, " "))}` : ""))
+/** Text in Typst string literals, line breaks and marks kept, so nothing typed is read as code. */
+function textMarkup(runs: Run[]): string {
+  return splitLines(runs)
+    .map((line) =>
+      line
+        .map((r) => {
+          let t = `#${str(r.text.replace(/\t/g, "    ").replace(/ {2,}/g, (m) => " ".repeat(m.length)).replace(/^ /, " "))}`;
+          if (r.underline) t = `#underline[${t}]`;
+          if (r.italic) t = `#emph[${t}]`;
+          if (r.bold) t = `#strong[${t}]`;
+          return t;
+        })
+        .join(""),
+    )
     .join("#linebreak()");
 }
 
@@ -438,12 +507,10 @@ function boxMarkup(b: Block, layout: ZineLayoutInfo): string {
     const args = [
       `font: ${str(font.typst)}`,
       `size: ${size}pt`,
-      `weight: ${box.bold ? '"bold"' : '"regular"'}`,
-      `style: ${box.italic ? '"italic"' : '"normal"'}`,
       `fill: rgb(${str(box.color ?? "#000000")})`,
     ];
     const fill = box.bg ? `, fill: rgb(${str(box.bg)})` : "";
-    inner = `box(width: ${w}, height: ${h}${fill}, zine-text((${args.join(", ")}), ${box.align ?? "left"})[${textMarkup(blockText(b))}])`;
+    inner = `box(width: ${w}, height: ${h}${fill}, zine-text((${args.join(", ")}), ${box.align ?? "left"})[${textMarkup(b.runs)}])`;
   }
   if (box.rot) inner = `rotate(${round(box.rot)}deg, reflow: false, ${inner})`;
   return `#place(top + left, dx: ${dx}, dy: ${dy}, ${inner})\n`;

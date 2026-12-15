@@ -7,11 +7,34 @@ const roundTrip = (blocks: Block[]) => parseDoc(serializeDoc({ blocks, frontMatt
 describe("zine pages as markdown", () => {
   it("keeps every box, its place and its style", () => {
     const blocks: Block[] = [
-      { type: "paragraph", runs: [{ text: "THE KITCHEN ISSUE\nno. 1" }], box: { x: 8, y: 14.5, w: 84, h: 34, size: 30, font: "serif", align: "center", bold: true, rot: -4, color: "#e0245e", bg: "#ffd400" } },
+      { type: "paragraph", runs: [{ text: "THE KITCHEN ISSUE\nno. 1", bold: true }], box: { x: 8, y: 14.5, w: 84, h: 34, size: 30, font: "serif", align: "center", rot: -4, color: "#e0245e", bg: "#ffd400" } },
       { type: "image", runs: [{ text: "a pot" }], src: "assets/my pot-1a2b3c.jpg", box: { x: 0, y: 50, w: 100, h: 50, fit: "contain" } },
-      { type: "paragraph", runs: [{ text: "  indented\n\nafter a blank line" }], box: { x: 10, y: 10, w: 50, h: 20, size: 9, font: "typewriter", align: "right", italic: true } },
+      { type: "paragraph", runs: [{ text: "  indented\n\nafter a blank line" }], box: { x: 10, y: 10, w: 50, h: 20, size: 9, font: "typewriter", align: "right" } },
+      { type: "paragraph", runs: [{ text: "big" }], box: { x: 1, y: 2, w: 3, h: 4, size: 60, font: "poster", align: "left" } },
     ];
     expect(roundTrip(blocks)).toEqual(blocks);
+  });
+
+  it("marks single words bold, italic or underlined", () => {
+    const runs = [
+      { text: "Soup is " },
+      { text: "hot", bold: true },
+      { text: " and " },
+      { text: "very", italic: true, underline: true },
+      { text: " good\nsecond " },
+      { text: "line\nruns on", bold: true },
+      { text: " (2 * 3)" },
+    ];
+    const md = serializeDoc({ blocks: [{ type: "paragraph", runs, box: { x: 0, y: 0, w: 50, h: 50, size: 12, font: "sans", align: "left" } }], frontMatter: null }, "zine");
+    // Marks close at each line break, so each line reads on its own in a markdown viewer.
+    expect(md.split("\n").slice(1, 4)).toEqual(["Soup is **hot** and *_very_* good", "second **line**", "**runs on** (2 \\* 3)"]);
+    expect(roundTrip([{ type: "paragraph", runs, box: { x: 0, y: 0, w: 50, h: 50, size: 12, font: "sans", align: "left" } }])[0].runs).toEqual(runs);
+  });
+
+  it("reads an older page's whole-box bold and italic as marks on every word", () => {
+    const [b] = parseDoc("<!-- zine text x=1 y=2 w=3 h=4 size=12 font=serif align=left bold italic -->\nOld *one*\n", "zine").blocks;
+    expect(b.runs).toEqual([{ text: "Old one", bold: true, italic: true }]);
+    expect(b.box).toEqual({ x: 1, y: 2, w: 3, h: 4, size: 12, font: "serif", align: "left" });
   });
 
   it("reads like a markdown page: comments, then the words and pictures", () => {
@@ -40,6 +63,7 @@ describe("zine pages as markdown", () => {
   it("starts a cover with the title and author", () => {
     const blocks = parseDoc(zineCoverStarter("Hot Soup", "Ana"), "zine").blocks;
     expect(blocks.map((b) => b.runs[0].text)).toEqual(["Hot Soup", "Ana"]);
+    expect(blocks[0].runs[0].bold).toBe(true);
   });
 });
 
@@ -116,6 +140,12 @@ describe("typesetting", () => {
     { id: "a", title: "Front cover", blocks: [newTextBlock('Say "hi" #nope $x$')] },
     { id: "b", title: "Back cover", blocks: [{ ...newImageBlock("assets/p.png", 0.77), box: { x: 0, y: 0, w: 100, h: 100, fit: "cover" as const, rot: 10 } }] },
   ];
+
+  it("typesets marks on single words, and the box's font", () => {
+    const { source } = generateZineTypst("Zine", "quarter", [{ id: "a", title: "", blocks: [{ type: "paragraph", runs: [{ text: "a " }, { text: "b", bold: true, underline: true }, { text: "\nc", italic: true }], box: { x: 0, y: 0, w: 50, h: 50, size: 12, font: "marker", align: "left" } }] }], { sheets: false });
+    expect(source).toContain('font: "Permanent Marker"');
+    expect(source).toContain('[#"a "#strong[#underline[#"b"]]#linebreak()#emph[#"c"]]');
+  });
 
   it("keeps typed text out of Typst code", () => {
     const { source } = generateZineTypst("Zine", "quarter", pages, { sheets: true });
