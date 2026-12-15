@@ -23,6 +23,7 @@
 
 import { listNumbers, MAX_INDENT, type ElementType, type FileMode } from "./templates";
 import { joinColumn } from "./simultaneous";
+import { parseZine, serializeZine, type ZineBox } from "./zine";
 
 export interface Run {
   text: string;
@@ -42,6 +43,8 @@ export interface Block {
   indent?: number;
   /** Scripts: the speaker's column in a simultaneous row (0 = leftmost). Absent = a normal line. */
   sim?: number;
+  /** Zines: where the text or picture sits on its page. */
+  box?: ZineBox;
 }
 
 /** A footnote or endnote definition, written as `[^1]: text` at the end of a file. */
@@ -841,6 +844,10 @@ export function parseDoc(text: string, mode: FileMode, hasTitle = false, citatio
   if (mode === "script") return parseScript(text);
   if (mode === "poem") return parsePoem(text);
   if (mode === "notes") return parseNotes(text);
+  if (mode === "zine") {
+    const [frontMatter, body] = splitFrontMatter(text.replace(/\r\n?/g, "\n"));
+    return parseZine(frontMatter, body);
+  }
   return parseProse(text, hasTitle, citations);
 }
 
@@ -848,6 +855,7 @@ export function serializeDoc(doc: ParsedDoc, mode: FileMode): string {
   if (mode === "script") return serializeScript(doc);
   if (mode === "poem") return serializePoem(doc);
   if (mode === "notes") return serializeNotes(doc);
+  if (mode === "zine") return serializeZine(doc);
   return serializeProse(doc);
 }
 

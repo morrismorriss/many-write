@@ -55,6 +55,7 @@ import {
   type Role,
 } from "./model";
 import { projectReadme } from "./readme";
+import { zineCoverStarter, zineLayout, type ZineLayout, type ZinePage } from "../formats/zine";
 import { pageLabels, type LayoutInfo } from "../formats/report";
 import { computeAnchors, contextKey, editedPages, flatten, hashKey, letterFor, letterName, pageRegions, PRODUCTION_FILE, resolveAnchors, revisedLines, snapshotOf, type Entry, type ProductionState } from "./production";
 import { emptyGoals, GOALS_FILE, observe, resetToday, type Goals } from "./goals";
@@ -165,7 +166,7 @@ export async function createProject(
   title: string,
   templateId: TemplateId,
   author: string,
-  opts: { essayStyle?: EssayStyle; notePlacement?: NotePlacement; collection?: boolean } = {},
+  opts: { essayStyle?: EssayStyle; notePlacement?: NotePlacement; collection?: boolean; zineLayout?: ZineLayout } = {},
 ): Promise<string> {
   const template = TEMPLATES[templateId];
   const root = join(location, title.replace(/[\\/:*?"<>|]+/g, "-").trim() || "Untitled");
@@ -202,6 +203,17 @@ export async function createProject(
     act.children!.push({ id: newId(), kind: "doc", title: "Scene 1", file: "01-scene-1.md" });
     ms.children!.push(act);
     docs.push({ rel: "manuscript/01-act-one/01-scene-1.md", content: template.starter(1) });
+  } else if (templateId === "zine") {
+    // A zine starts with all the pages one sheet makes: a front cover, the inside pages, a back cover.
+    const layout = zineLayout(opts.zineLayout);
+    data.settings.zineLayout = layout.id;
+    const count = layout.multiple;
+    for (let i = 0; i < count; i++) {
+      const title = i === 0 ? "Front cover" : i === count - 1 ? "Back cover" : `Page ${i + 1}`;
+      const file = `${String(i + 1).padStart(2, "0")}-${slugify(title)}.md`;
+      ms.children!.push({ id: newId(), kind: "doc", title, file });
+      docs.push({ rel: `manuscript/${file}`, content: i === 0 ? zineCoverStarter(data.title, author) : "" });
+    }
   } else {
     const noun = template.docNoun;
     ms.children!.push({ id: newId(), kind: "doc", title: `${noun} 1`, file: `01-${slugify(noun)}-1.md` });
@@ -838,6 +850,14 @@ export class ProjectStore {
       }
     }
     return items;
+  }
+
+  /** A zine's pages in reading order: the manuscript's documents, front cover first. */
+  zinePages(): ZinePage[] {
+    return manuscriptOrder(this.data, "manuscript")
+      .map((x) => x.node)
+      .filter((n) => n.kind === "doc" && !this.conflictCopies.has(n.id) && !this.missing.has(n.id))
+      .map((n) => ({ id: n.id, title: n.title, blocks: this.docs.get(n.id)?.blocks ?? [] }));
   }
 
   /** Typeset documents (front matter, manuscript, back matter) in reading order. */

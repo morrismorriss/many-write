@@ -18,7 +18,7 @@ and edit it with any text editor, Obsidian, or version control.
 - \`exports/\` — PDFs and other exports (safe to delete).
 - \`.trash/\` — items deleted in the app, kept here until you empty it yourself.
 
-${script ? SCRIPT_CONVENTION : template.mode === "poem" ? POEM_CONVENTION : PROSE_CONVENTION}
+${script ? SCRIPT_CONVENTION : template.mode === "poem" ? POEM_CONVENTION : template.mode === "zine" ? ZINE_CONVENTION : PROSE_CONVENTION}
 `;
 }
 
@@ -58,4 +58,23 @@ export const PROSE_CONVENTION = `## How files are written
 
 Ordinary markdown: \`##\` headings, paragraphs separated by blank lines,
 \`> \` for quotations, \`* * *\` for a scene break, \`*italic*\` and \`**bold**\`.
+`;
+
+export const ZINE_CONVENTION = `## How zine pages are written
+
+Each file is one page of the zine, front cover first. Every box on the page
+starts with a comment saying where it sits, as a percentage of the page's
+width (x, w) and height (y, h), then its text or picture. Comments are hidden
+in Obsidian and other markdown viewers. Boxes further down the file sit on top.
+
+\`\`\`
+<!-- zine text x=8 y=14 w=84 h=34 size=30 font=serif align=center bold -->
+THE KITCHEN ISSUE
+
+<!-- zine image x=0 y=50 w=100 h=50 fit=cover -->
+![](assets/kitchen-3f2a1c.jpg)
+\`\`\`
+
+Text boxes may also say \`rot=\` (degrees), \`italic\`, \`color=#rrggbb\` and
+\`bg=#rrggbb\`; fonts are \`serif\` or \`typewriter\`. Pictures are kept in \`assets/\`.
 `;

@@ -436,6 +436,8 @@ export function Binder({ store }: { store: ProjectStore }) {
         const docNoun = role === "manuscript" || role === "archive" ? store.template.docNoun : role === "characters" ? "character" : role === "research" ? "note" : "page";
         const folderNoun = role === "manuscript" ? store.template.folderNoun : "folder";
         const matter = role === "front" || role === "back";
+        // A zine prints its pages only: no front or back matter (unless some was made already).
+        if (matter && store.template.mode === "zine" && !root.children?.length) return null;
         const add = () => {
           if (matter) return setPresetsFor(presetsFor === role ? null : role);
           const at = store.insertionPoint(role);

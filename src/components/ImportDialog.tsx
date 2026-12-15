@@ -65,7 +65,7 @@ export function ImportDialog({ path, projectsFolder, onDone, onCancel }: { path:
             <label className="field">
               <span>Format</span>
               <select value={template} onChange={(e) => setTemplate(e.target.value as TemplateId)} data-testid="import-template">
-                {TEMPLATE_ORDER.map((id) => (
+                {TEMPLATE_ORDER.filter((id) => TEMPLATES[id].mode !== "zine").map((id) => (
                   <option key={id} value={id}>
                     {TEMPLATES[id].name}
                     {id === plan.template ? " (detected)" : ""}

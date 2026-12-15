@@ -4,6 +4,7 @@ import { Popover } from "./Popover";
 import { rootOf, sceneNewPageDefault, type SceneBreakStyle } from "../project/model";
 import { call, fsApi, imageUrl, join, pickImage, pickSavePath } from "../lib/backend";
 import { essayDate, generateTypst } from "../formats/typst";
+import { generateZineTypst, ZINE_LAYOUT_ORDER, ZINE_LAYOUTS, zineLayout, type ZineLayout } from "../formats/zine";
 import { toExportDoc, toFdx, toFountain } from "../formats/exporters";
 import { ESSAY_STYLES, type EssayStyle, type ExportFormat, type NotePlacement } from "../formats/templates";
 import { describeRanges, parsePageRanges, type PageRange } from "../formats/pages";
@@ -113,7 +114,34 @@ function PdfPagesDialog({ onDone }: { onDone: (v: PageRange[] | null | undefined
   );
 }
 
+/**
+ * A zine as a PDF: the printed sheets, laid out to cut and fold, or (`pages`)
+ * one page after another, for reading on screen or posting online.
+ */
+export async function exportZine(store: ProjectStore, how: "sheets" | "pages") {
+  await store.flushAll();
+  const suffix = how === "sheets" ? " - print" : "";
+  const path = await pickSavePath("Export PDF", join(store.root, "exports", `${safeName(store.data.title)}${suffix}.pdf`), "pdf");
+  if (!path) return;
+  const layout = zineLayout(store.data.settings.zineLayout);
+  const pages = store.zinePages();
+  try {
+    const g = generateZineTypst(store.data.title, layout.id, pages, { sheets: how === "sheets", guides: store.data.settings.zineGuides !== false });
+    const r = await call<CompileReport>("export.pdf", { source: g.source, elements: g.elements, path, root: store.root, pages: null });
+    if (how === "pages") {
+      store.toast(`Exported ${r.pageCount} pages to ${path}.`);
+      return;
+    }
+    const sheets = layout.duplex ? r.pageCount / 2 : r.pageCount;
+    const extra = layout.id === "mini" && pages.length > 8 ? ` A mini zine has 8 pages: only the first 7 and the last were printed.` : "";
+    store.toast(`Exported ${sheets} ${sheets === 1 ? "sheet" : "sheets"} to ${path}. ${layout.steps[0]}${extra}`, extra ? "warn" : "info");
+  } catch (e) {
+    store.toast(`Export failed: ${(e as Error).message}`, "error");
+  }
+}
+
 export async function exportProject(store: ProjectStore, fmt: ExportFormat) {
+  if (store.template.mode === "zine" && fmt === "pdf") return exportZine(store, "sheets");
   await store.flushAll();
   const info = FORMAT_INFO[fmt];
   let pages: PageRange[] | null = null;
@@ -159,7 +187,19 @@ export function ExportMenu({ store, onJump }: { store: ProjectStore; onJump?: (e
       </button>
       {open && (
         <Popover anchor={anchor} align="right" onMouseLeave={() => setOpen(false)}>
-          {store.template.exports.map((f) => (
+          {store.template.mode === "zine" && (
+            <>
+              <button className="menu-item two-line" data-testid="export-zine-sheets" onClick={() => { setOpen(false); void exportZine(store, "sheets"); }}>
+                <span>PDF to print</span>
+                <small>Letter sheets in folding order, with cut and fold marks</small>
+              </button>
+              <button className="menu-item two-line" data-testid="export-zine-pages" onClick={() => { setOpen(false); void exportZine(store, "pages"); }}>
+                <span>PDF to read</span>
+                <small>One page after another, for sharing on screen</small>
+              </button>
+            </>
+          )}
+          {store.template.mode !== "zine" && store.template.exports.map((f) => (
             <button key={f} className="menu-item two-line" data-testid={`export-${f}`} onClick={() => { setOpen(false); void exportProject(store, f); }}>
               <span>{FORMAT_INFO[f].label}</span>
               <small>{FORMAT_INFO[f].note}</small>
@@ -261,6 +301,9 @@ export function ProjectSettingsDialog({ store, onClose }: { store: ProjectStore;
   const [instructor, setInstructor] = useState(d.settings.instructor ?? "");
   const [course, setCourse] = useState(d.settings.course ?? "");
   const [date, setDate] = useState(d.settings.date ?? "");
+  const zine = store.template.mode === "zine";
+  const [zineLayoutId, setZineLayoutId] = useState<ZineLayout>(zineLayout(d.settings.zineLayout).id);
+  const [zineGuides, setZineGuides] = useState(d.settings.zineGuides !== false);
   // Every format: a title page typed like any other page, which replaces the automatic one.
   const typeTitlePage = !store.single && (
     <button
@@ -279,7 +322,8 @@ export function ProjectSettingsDialog({ store, onClose }: { store: ProjectStore;
     const essaySettings = essay ? { essayStyle, notePlacement, instructor, course, date } : {};
     const bookSettings = book ? { sceneBreak: sceneBreak === "image" && !breakImage ? ("asterisks" as const) : sceneBreak, sceneBreakImage: breakImage } : {};
     const scriptSettings = script ? { sceneNewPage, autoContd } : {};
-    await store.updateMeta({ title: title.trim() || "Untitled", subtitle: subtitle.trim(), author, contact, settings: { titlePage, paper, ...essaySettings, ...bookSettings, ...scriptSettings } });
+    const zineSettings = zine ? { zineLayout: zineLayoutId, zineGuides } : {};
+    await store.updateMeta({ title: title.trim() || "Untitled", subtitle: subtitle.trim(), author, contact, settings: { titlePage, paper, ...essaySettings, ...bookSettings, ...scriptSettings, ...zineSettings } });
     onClose();
   };
   return (
@@ -349,6 +393,24 @@ export function ProjectSettingsDialog({ store, onClose }: { store: ProjectStore;
             </label>
             {typeTitlePage}
           </>
+        ) : zine ? (
+          <>
+            <div className="field" data-testid="zine-layout-setting">
+              <span>Printing and folding</span>
+              <div className="style-cards">
+                {ZINE_LAYOUT_ORDER.map((id) => (
+                  <button key={id} className={zineLayoutId === id ? "style-card on" : "style-card"} aria-pressed={zineLayoutId === id} onClick={() => setZineLayoutId(id)} data-testid={`zine-layout-${id}`}>
+                    <span className="template-name">{ZINE_LAYOUTS[id].name}</span>
+                    <span className="template-desc">{ZINE_LAYOUTS[id].description}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="check">
+              <input type="checkbox" checked={zineGuides} onChange={(e) => setZineGuides(e.target.checked)} data-testid="zine-guides" />
+              <span>Cut and fold marks at the edges of each sheet</span>
+            </label>
+          </>
         ) : (
           <>
             <label className="field">
@@ -409,7 +471,7 @@ export function ProjectSettingsDialog({ store, onClose }: { store: ProjectStore;
             )}
           </div>
         )}
-        {store.template.id !== "book" && (
+        {store.template.id !== "book" && !zine && (
           <div className="field">
             <span>Paper</span>
             <div className="segmented">

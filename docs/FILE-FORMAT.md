@@ -106,6 +106,49 @@ The first line may be a title (`# Title`). Every other line is a line of the
 poem, exactly as written: indentation and blank lines (stanza breaks) are kept.
 Emphasis uses markdown: `*italic*`, `**bold**`.
 
+## How zine pages are written
+
+A zine project's manuscript is its pages, one file each, front cover first and
+back cover last. Every box on a page starts with an HTML comment that says what
+it is and where it sits, followed by its text or picture. Positions and sizes
+are percentages of the page's width (`x`, `w`) and height (`y`, `h`), measured
+from its top left, so a page keeps its look if the zine changes size. Boxes
+later in the file sit on top of earlier ones.
+
+```
+<!-- zine text x=8 y=14 w=84 h=34 size=30 font=serif align=center bold -->
+THE KITCHEN ISSUE
+no. 1
+
+<!-- zine image x=0 y=50 w=100 h=50 fit=cover -->
+![](assets/kitchen-3f2a1c.jpg)
+```
+
+| Attribute | Boxes | Meaning |
+| --- | --- | --- |
+| `x y w h` | all | Place and size, in percent of the page |
+| `rot` | all | Rotation in degrees, clockwise |
+| `size` | text | Type size in points |
+| `font` | text | `serif` (Libertinus Serif) or `typewriter` (Courier Prime) |
+| `align` | text | `left`, `center` or `right` |
+| `bold`, `italic` | text | The whole box |
+| `color`, `bg` | text | Text colour and fill behind it, `#rrggbb` |
+| `fit` | image | `cover` crops the picture to fill the box; `contain` shows all of it |
+
+A text box's text is kept exactly, line breaks and spaces included. Text before
+the first comment (written in another app) becomes a text box covering most of
+the page. A line of text that would read as a box comment is written with a
+backslash in front. The comments are hidden in Obsidian and other markdown
+viewers, so a page still reads as its words and pictures.
+
+`settings.zineLayout` says how the zine is printed on US letter paper:
+`quarter` (4¼ × 5½ inch pages, 8 to a sheet printed on both sides; cut the stack
+in half, put the top halves on the bottom halves, fold), `half` (5½ × 8½ inch
+pages, 4 to a sheet printed on both sides; fold) or `mini` (an 8-page zine from
+one side of one sheet, cut and folded). Pages are padded with blank pages, just
+before the back cover, to fill the last sheet. `settings.zineGuides: false`
+leaves out the cut and fold marks.
+
 ## How files are written
 
 Ordinary markdown: `##` headings, paragraphs separated by blank lines,

@@ -5,6 +5,7 @@
 
 import type { EssayStyle, NotePlacement, TemplateId } from "../formats/templates";
 import type { CitationStyle, Source } from "../formats/citations";
+import type { ZineLayout } from "../formats/zine";
 
 export type Role = "front" | "manuscript" | "back" | "characters" | "research" | "archive";
 
@@ -62,6 +63,10 @@ export interface ProjectSettings {
   autoContd?: boolean;
   /** Books, articles and documents: the style "/cite" uses (essays follow essayStyle). */
   citationStyle?: CitationStyle;
+  /** Zines: how the pages are printed, cut and folded. */
+  zineLayout?: ZineLayout;
+  /** Zines: print short cut and fold marks at the edges of each sheet (default on). */
+  zineGuides?: boolean;
 }
 
 /** Stage plays start each scene on a new page unless told otherwise; screenplays run scenes on. */

@@ -37,7 +37,7 @@ export type ElementType =
   | "text_left"
   | "text_right";
 
-export type TemplateId = "stage-play" | "screenplay" | "poem" | "book" | "article" | "essay" | "document";
+export type TemplateId = "stage-play" | "screenplay" | "poem" | "book" | "article" | "essay" | "document" | "zine";
 
 /** Citation style of an essay. Older projects may also say "chicago" (author–date); it still renders. */
 export type EssayStyle = "mla" | "chicago-notes";
@@ -62,7 +62,7 @@ export const ESSAY_STYLES: { id: EssayStyle; name: string; description: string; 
 export type AuxTemplateId = "notes" | "matter" | "title-page";
 
 /** How a template's files are written to and read from markdown. */
-export type FileMode = "script" | "prose" | "poem" | "notes";
+export type FileMode = "script" | "prose" | "poem" | "notes" | "zine";
 
 export interface ElementDef {
   type: ElementType;
@@ -138,6 +138,28 @@ const proseExports: ExportFormat[] = ["pdf", "docx", "epub"];
 export const TEMPLATES: Record<TemplateId, Template> = {
   // Defined below NOTE_ELEMENTS; filled in after.
   document: undefined as unknown as Template,
+  zine: {
+    id: "zine",
+    name: "Zine",
+    description: "Drag text and pictures anywhere on the page. Prints on letter paper, ready to cut, fold and staple.",
+    mode: "zine",
+    // Boxes on a page, not lines: the page editor (ZineEditor) adds and moves them.
+    elements: [
+      { type: "paragraph", label: "Text", placeholder: "Type here" },
+      { type: "image", label: "Picture", placeholder: "" },
+    ],
+    firstElement: "paragraph",
+    afterEnter: {},
+    emptyCycle: [],
+    tabCycle: [],
+    typst: "zine.typ",
+    pageFont: "Libertinus Serif",
+    docNoun: "Page",
+    folderNoun: "Section",
+    starter: () => "",
+    exports: ["pdf"],
+    titlePageDefault: false,
+  },
   "stage-play": {
     id: "stage-play",
     name: "Stage play",
@@ -524,7 +546,7 @@ TEMPLATES.document = {
   titlePageDefault: false,
 };
 
-export const TEMPLATE_ORDER: TemplateId[] = ["stage-play", "screenplay", "document", "essay", "book", "article", "poem"];
+export const TEMPLATE_ORDER: TemplateId[] = ["stage-play", "screenplay", "document", "essay", "book", "article", "poem", "zine"];
 
 export function getTemplate(id: string | undefined): Template {
   // `id` comes from project.json, which may have been shared or hand-edited:

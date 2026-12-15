@@ -683,3 +683,73 @@ figure.mw-image.ProseMirror-selectednode img { outline: 2px solid var(--accent);
 .report-plot .plot-cell { text-align: center; padding: 4px 3px; min-width: 22px; border-left: 1px solid var(--border); }
 .report-plot .plot-name { position: sticky; left: 0; background: var(--bg); white-space: nowrap; font-weight: 500; }
 .report-plot thead th:first-child { left: 0; z-index: 2; }
+
+/* =================================================================== zines */
+/* A page you drag text and pictures around on (editor/ZineEditor.tsx). */
+.zine-editor .zine-toolbar {
+  position: static; display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  padding: 8px 16px 8px 28px; border-bottom: 1px solid var(--border); background: var(--bg);
+}
+.zine-toolbar select { height: 28px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--text); padding: 0 6px; font: inherit; font-size: 13px; }
+.zine-toolbar .segmented button { padding: 4px 10px; font-size: 13px; color: var(--text); }
+.zine-sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+.zine-rot { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-size: 13px; }
+.zine-rot input { width: 52px; height: 28px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--text); padding: 0 6px; font: inherit; font-size: 13px; }
+.zine-color { position: relative; }
+.zine-color > .icon-btn { width: auto; padding: 0 5px; gap: 4px; display: inline-flex; color: var(--text); }
+.zine-color small { font-size: 12px; }
+.zine-color .chip, .zine-swatches .chip { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--border); display: inline-block; }
+.chip.none { background: linear-gradient(135deg, transparent 45%, #d33 45%, #d33 55%, transparent 55%), var(--bg); }
+.zine-swatches { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; width: 176px; padding: 8px; }
+.zine-swatches .chip { width: 22px; height: 22px; padding: 0; cursor: pointer; }
+.zine-swatches input[type="color"] { width: 100%; height: 26px; border: 0; padding: 0; background: none; cursor: pointer; }
+
+.zine-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 28px 0; }
+.zine-head .doc-title { margin: 0; font-size: 22px; flex: 1; min-width: 0; }
+.zine-pager { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+
+.zine-stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: auto; padding: 40px; }
+.zine-stage.dropping .zine-page { box-shadow: 0 0 0 3px var(--accent), 0 6px 30px rgba(0, 0, 0, 0.18); }
+.zine-page {
+  position: relative; background: #fff; color: #000; flex: none; outline: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 6px 30px rgba(0, 0, 0, 0.14);
+  overflow: hidden; touch-action: none; user-select: none;
+}
+.zine-page:focus-visible { box-shadow: 0 0 0 2px var(--accent-soft), 0 6px 30px rgba(0, 0, 0, 0.14); }
+.zine-safe { position: absolute; border: 1px dashed rgba(0, 0, 0, 0.14); pointer-events: auto; }
+.zine-empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: #9a9a9a; font-size: 13px; pointer-events: none; padding: 16px; }
+.zine-empty small { color: #b8b8b8; }
+.zine-guide { position: absolute; background: #ff3d7f; pointer-events: none; z-index: 20; }
+.zine-guide.v { top: 0; bottom: 0; width: 1px; }
+.zine-guide.h { left: 0; right: 0; height: 1px; }
+
+.zine-box { position: absolute; cursor: move; }
+.zine-box:hover { outline: 1px dashed rgba(29, 111, 224, 0.55); }
+.zine-box.selected { outline: 1.5px solid #1d6fe0; z-index: 10; }
+.zine-box.editing { cursor: text; outline: 1.5px solid #1d6fe0; }
+.zine-box.overflow { outline: 1.5px dashed #e0245e; }
+.zine-box img { width: 100%; height: 100%; display: block; pointer-events: none; }
+.zine-missing { width: 100%; height: 100%; display: grid; place-items: center; background: #f2f2f2; color: #888; font-size: 12px; }
+.zine-text {
+  width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: none; resize: none; overflow: hidden;
+  background: transparent; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; display: block;
+}
+.zine-text.placeholder { color: #aaa !important; font-style: italic; }
+textarea.zine-text { cursor: text; user-select: text; }
+.zine-handle {
+  position: absolute; width: 10px; height: 10px; background: #fff; border: 1.5px solid #1d6fe0; border-radius: 2px;
+  touch-action: none;
+}
+.zine-handle.nw { left: -6px; top: -6px; cursor: nwse-resize; }
+.zine-handle.ne { right: -6px; top: -6px; cursor: nesw-resize; }
+.zine-handle.sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
+.zine-handle.se { right: -6px; bottom: -6px; cursor: nwse-resize; }
+.zine-handle.rot { left: calc(50% - 6px); top: -26px; border-radius: 50%; cursor: grab; }
+.zine-handle.rot::after { content: ""; position: absolute; left: 4px; top: 10px; width: 1.5px; height: 12px; background: #1d6fe0; }
+.zine-foot { flex: none; padding: 6px 28px 10px; font-size: 12px; color: var(--muted); text-align: center; }
+
+.preview-bar .zine-view button { padding: 3px 9px; font-size: 12.5px; }
+.menu.zine-steps { width: 320px; padding: 12px 14px; font-size: 13px; line-height: 1.45; }
+.menu.zine-steps ol { margin: 8px 0 0; padding-left: 18px; }
+.menu.zine-steps li + li { margin-top: 5px; }
+.preview-bar .zine-view button, .preview-bar .page-label { white-space: nowrap; }

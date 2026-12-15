@@ -133,6 +133,13 @@ impl Core {
                 let report = engine.compile(&source, &elements);
                 Ok(serde_json::to_value(report).unwrap())
             }
+            "typst.font" => {
+                let family: String = arg(args, "family")?;
+                let bold: bool = arg::<Option<bool>>(args, "bold")?.unwrap_or(false);
+                let italic: bool = arg::<Option<bool>>(args, "italic")?.unwrap_or(false);
+                let data = crate::engine::font_data(&family, bold, italic).ok_or_else(|| format!("No bundled font {family}"))?;
+                Ok(json!(base64_encode(&data)))
+            }
             "typst.page" => {
                 let index: usize = arg(args, "index")?;
                 let svg = self.preview.lock().unwrap_or_else(|e| e.into_inner()).page_svg(index);

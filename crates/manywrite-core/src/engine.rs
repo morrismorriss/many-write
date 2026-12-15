@@ -32,6 +32,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     ("essay.typ", include_str!("templates/essay.typ")),
     ("bubbles.typ", include_str!("templates/bubbles.typ")),
     ("titlepage.typ", include_str!("templates/titlepage.typ")),
+    ("zine.typ", include_str!("templates/zine.typ")),
 ];
 
 const BUNDLED_FONTS: &[&[u8]] = &[
@@ -56,6 +57,23 @@ fn font_store() -> &'static FontStore {
         let book = LazyHash::new(FontBook::from_fonts(&fonts));
         FontStore { book, fonts }
     })
+}
+
+/// The bytes of a bundled font, so the editor can draw text in exactly the
+/// face the page is typeset in (zines place text by hand, so it must match).
+pub fn font_data(family: &str, bold: bool, italic: bool) -> Option<Vec<u8>> {
+    use typst::text::{FontStyle, FontWeight};
+    let store = font_store();
+    let want_style = if italic { FontStyle::Italic } else { FontStyle::Normal };
+    let want_weight = if bold { FontWeight::BOLD } else { FontWeight::REGULAR };
+    store
+        .fonts
+        .iter()
+        .find(|f| {
+            let info = f.info();
+            info.family.eq_ignore_ascii_case(family) && info.variant.style == want_style && info.variant.weight == want_weight
+        })
+        .map(|f| f.data().as_slice().to_vec())
 }
 
 fn library() -> &'static LazyHash<Library> {

@@ -4,6 +4,7 @@ import { useStore } from "../lib/useStore";
 import { Binder, NotesPanel } from "./Binder";
 import { Preview, type CompileReport } from "./Preview";
 import { EditorPane } from "../editor/EditorPane";
+import { ZineEditor } from "../editor/ZineEditor";
 import type { SearchHighlight } from "../editor/extensions";
 import { exportProject, ProjectSettingsDialog, ThemeMenu } from "./Menus";
 import { exportTableRead } from "./TableRead";
@@ -212,7 +213,9 @@ export function Workspace(p: Props) {
             </button>
           </div>
         )}
-        {sel?.kind === "doc" && store.docState(sel.id) && !store.missing.has(sel.id) ? (
+        {sel?.kind === "doc" && store.docState(sel.id) && !store.missing.has(sel.id) && store.templateFor(sel.id).mode === "zine" ? (
+          <ZineEditor key={sel.id} store={store} docId={sel.id} header={<DocTitle store={store} node={sel} />} />
+        ) : sel?.kind === "doc" && store.docState(sel.id) && !store.missing.has(sel.id) ? (
           <EditorPane
             key={sel.id}
             store={store}

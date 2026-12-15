@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fsApi, join, normalize, pickFolder } from "../lib/backend";
 import { ESSAY_STYLES, TEMPLATE_ORDER, TEMPLATES, type EssayStyle, type TemplateId } from "../formats/templates";
+import { ZINE_LAYOUT_ORDER, ZINE_LAYOUTS, type ZineLayout } from "../formats/zine";
 import { createProject, defaultProjectsFolder, forgetRecent, isInside, readRecent, relocateRecent, type RecentProject } from "../project/store";
 import { Close, FolderMove } from "./icons";
 
@@ -23,6 +24,7 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport, pro
   const [creating, setCreating] = useState(!!startNew);
   const [template, setTemplate] = useState<TemplateId>("stage-play");
   const [essayStyle, setEssayStyle] = useState<EssayStyle>("mla");
+  const [zineLayoutId, setZineLayoutId] = useState<ZineLayout>("quarter");
   /** A stage play project holding several plays (a trilogy…), each with its own title page and front matter. */
   const [collection, setCollection] = useState(false);
   const [title, setTitle] = useState("");
@@ -113,7 +115,7 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport, pro
     setBusy(true);
     setErr(null);
     try {
-      const root = await createProject(location, title.trim() || "Untitled", template, author.trim(), { essayStyle, collection: template === "stage-play" && collection });
+      const root = await createProject(location, title.trim() || "Untitled", template, author.trim(), { essayStyle, collection: template === "stage-play" && collection, zineLayout: zineLayoutId });
       onOpen(root);
     } catch (e) {
       setErr((e as Error).message);
@@ -131,7 +133,7 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport, pro
     <div className="welcome">
       <div className="welcome-inner">
         <h1 className="wordmark">Many Write</h1>
-        <p className="tagline">Plays, screenplays, essays, books, articles and poems. Plain files on your computer.</p>
+        <p className="tagline">Plays, screenplays, essays, books, articles, poems and zines. Plain files on your computer.</p>
         {(error || err) && <div className="banner error">{error || err}</div>}
         {notice && !err && <div className="banner info" data-testid="welcome-notice">{notice}</div>}
         {!creating ? (
@@ -263,9 +265,22 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport, pro
                 </div>
               </div>
             )}
+            {template === "zine" && (
+              <div className="field" data-testid="zine-layout">
+                <span>Printing and folding</span>
+                <div className="style-cards">
+                  {ZINE_LAYOUT_ORDER.map((id) => (
+                    <button key={id} className={zineLayoutId === id ? "style-card on" : "style-card"} onClick={() => setZineLayoutId(id)} data-testid={`new-zine-${id}`} aria-pressed={zineLayoutId === id}>
+                      <span className="template-name">{ZINE_LAYOUTS[id].name}</span>
+                      <span className="template-desc">{ZINE_LAYOUTS[id].description}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <label className="field">
               <span>Title</span>
-              <input autoFocus value={title} placeholder={template === "essay" ? "My Essay" : "My Play"} onChange={(e) => setTitle(e.target.value)} data-testid="new-title" />
+              <input autoFocus value={title} placeholder={template === "essay" ? "My Essay" : template === "zine" ? "My Zine" : "My Play"} onChange={(e) => setTitle(e.target.value)} data-testid="new-title" />
             </label>
             <label className="field">
               <span>Author</span>
@@ -289,7 +304,8 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport, pro
               Creates <code>{join(location, (title.trim() || "Untitled").replace(/[\\/:*?"<>|]+/g, "-"))}</code> with one markdown file per{" "}
               {TEMPLATES[template].docNoun.toLowerCase()}
               {template === "stage-play" && collection && <>, and three plays to start with (add more with the masks button above the manuscript)</>}
-              {template === "essay" && <>, and a {ESSAY_STYLES.find((s) => s.id === essayStyle)!.sources} page in the back matter</>}.
+              {template === "essay" && <>, and a {ESSAY_STYLES.find((s) => s.id === essayStyle)!.sources} page in the back matter</>}
+              {template === "zine" && <>: {ZINE_LAYOUTS[zineLayoutId].multiple} pages to start, from front cover to back cover</>}.
             </p>
             <div className="welcome-actions">
               <button className="btn ghost" onClick={() => setCreating(false)}>

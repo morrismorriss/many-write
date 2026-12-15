@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { call } from "../lib/backend";
 import { generateTypst, elementId } from "../formats/typst";
+import { generateZineTypst, impose, zineLayout } from "../formats/zine";
 import type { ProjectStore } from "../project/store";
 import type { Theme } from "../themes/themes";
 import { useStore } from "../lib/useStore";
@@ -46,6 +47,13 @@ export function Preview({ store, theme, cursor, follow, onJump, onReport }: Prop
   const [page, setPage] = useState(0);
   const [svgUrl, setSvgUrl] = useState<string | null>(null);
   const [issuesOpen, setIssuesOpen] = useState(false);
+  const [foldOpen, setFoldOpen] = useState(false);
+  /** Zines: show the printed sheets (as they go through the printer), or each page on its own. */
+  const [zineView, setZineView] = useState<"sheets" | "pages">("sheets");
+  const zine = store.template.mode === "zine";
+  /** The view the shown report was typeset for (the toggle can be ahead of it while it typesets). */
+  const [shownView, setShownView] = useState<"sheets" | "pages">("sheets");
+  const foldRef = useRef<HTMLDivElement>(null);
   const statusRef = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
   const pending = useRef(false);
@@ -65,9 +73,12 @@ export function Preview({ store, theme, cursor, follow, onJump, onReport }: Prop
     }
     busy.current = true;
     try {
-      const g = generateTypst(store.template, store.meta(), store.manuscriptItems(), { ...fills, production: store.productionOptions() });
+      const g = zine
+        ? generateZineTypst(store.data.title, store.data.settings.zineLayout, store.zinePages(), { sheets: zineView === "sheets", guides: store.data.settings.zineGuides !== false })
+        : generateTypst(store.template, store.meta(), store.manuscriptItems(), { ...fills, production: store.productionOptions() });
       const r = await call<CompileReport>("typst.compile", { source: g.source, elements: g.elements, root: store.root });
       setReport(r);
+      setShownView(zineView);
       onReport?.(r, g.elements.map((e) => e.id));
       if (r.ok) {
         store.lastTypeset = { report: r, ids: g.elements.map((e) => e.id) };
@@ -88,7 +99,18 @@ export function Preview({ store, theme, cursor, follow, onJump, onReport }: Prop
   useEffect(() => {
     const t = window.setTimeout(() => void latest.current(), DEBOUNCE_MS);
     return () => window.clearTimeout(t);
-  }, [version, fills]);
+  }, [version, fills, zineView]);
+
+  // Zines: show the page being edited, or the side of the sheet it is printed on.
+  useEffect(() => {
+    if (!zine || !store.selectedId) return;
+    const pages = store.zinePages();
+    const i = pages.findIndex((p) => p.id === store.selectedId);
+    if (i < 0) return;
+    if (zineView === "pages") return setPage(i);
+    const side = impose(zineLayout(store.data.settings.zineLayout), pages.length).findIndex((s) => s.slots.some((slot) => slot.page === i));
+    if (side >= 0) setPage(side);
+  }, [zine, store.selectedId, zineView, store.data.settings.zineLayout]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pageCount = report?.ok ? report.pageCount : (report?.pageCount ?? 0);
   const clampedPage = Math.min(page, Math.max(0, (report?.pageCount ?? 1) - 1));
@@ -134,13 +156,36 @@ export function Preview({ store, theme, cursor, follow, onJump, onReport }: Prop
             <ChevronLeft />
           </button>
           <span className="page-label" data-testid="page-label">
-            Page {pageCount ? clampedPage + 1 : 0} of {pageCount}
+            {zine && shownView === "sheets" ? sheetLabel(clampedPage, pageCount, zineLayout(store.data.settings.zineLayout).duplex) : `Page ${pageCount ? clampedPage + 1 : 0} of ${pageCount}`}
           </span>
           <button className="icon-btn" onClick={() => go(clampedPage + 1)} disabled={clampedPage >= pageCount - 1} aria-label="Next page">
             <ChevronRight />
           </button>
 
         </div>
+        {zine && (
+          <div className="segmented zine-view" role="group" aria-label="Show" ref={foldRef}>
+            <button className={zineView === "sheets" ? "on" : ""} onClick={() => setZineView("sheets")} title="The sheets as they are printed" data-testid="zine-view-sheets">
+              Sheets
+            </button>
+            <button className={zineView === "pages" ? "on" : ""} onClick={() => setZineView("pages")} title="Each page on its own, in reading order" data-testid="zine-view-pages">
+              Pages
+            </button>
+            <button onClick={() => setFoldOpen((v) => !v)} title="How to print, cut and fold it" aria-label="How to print, cut and fold it" data-testid="zine-how">
+              ?
+            </button>
+            {foldOpen && (
+              <Popover anchor={foldRef} align="left" className="zine-steps" onMouseLeave={() => setFoldOpen(false)}>
+                <strong>{zineLayout(store.data.settings.zineLayout).name}</strong>
+                <ol>
+                  {zineLayout(store.data.settings.zineLayout).steps.map((t, k) => (
+                    <li key={k}>{t}</li>
+                  ))}
+                </ol>
+              </Popover>
+            )}
+          </div>
+        )}
         <div className="layout-status" ref={statusRef}>
           {store.inProduction && <span className="status prod" title="Page numbers are locked">Locked</span>}
           {report && !report.ok ? (
@@ -175,6 +220,13 @@ export function Preview({ store, theme, cursor, follow, onJump, onReport }: Prop
       </div>
     </div>
   );
+}
+
+/** "Sheet 2, back" for a duplex zine; "Sheet 1" for one printed on one side. */
+function sheetLabel(index: number, count: number, duplex: boolean): string {
+  if (!count) return "Sheet 0";
+  if (!duplex) return `Sheet ${index + 1} of ${count}`;
+  return `Sheet ${Math.floor(index / 2) + 1} of ${count / 2}, ${index % 2 ? "back" : "front"}`;
 }
 
 export { elementId };
