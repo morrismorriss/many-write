@@ -1164,8 +1164,7 @@ export const ScriptKeys = Extension.create<ScriptKeysOptions>({
         },
         // Keep every line's type valid for the template (e.g. after pasting HTML).
         appendTransaction(trs, old, state) {
-          // A cue Enter opened is let go once the cursor leaves it: empty, it goes away; named
-          // in the first column, it takes the column beside its speaker so it cannot open a row.
+          // A cue Enter opened is let go once the cursor leaves it. If still empty, it goes away.
           const wasHeld = heldCueKey.getState(old) ?? null;
           let first: Transaction | null = null;
           if (wasHeld !== null && heldCueKey.getState(state) === null && !trs.some((t) => t.getMeta(heldCueKey) !== undefined)) {
@@ -1175,7 +1174,6 @@ export const ScriptKeys = Extension.create<ScriptKeysOptions>({
             if (pos !== null && node?.type.name === "element" && node.attrs.type === "character") {
               const sim = (node.attrs.sim as number) ?? -1;
               if (!node.textContent.trim() && sim >= 0) first = state.tr.delete(pos, pos + node.nodeSize);
-              else if (node.textContent.trim() && sim === 0) first = state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, sim: 1 });
             }
           }
           // The rows are put right on the next round, once the cue has been let go.

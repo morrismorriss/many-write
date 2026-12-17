@@ -58,6 +58,7 @@ with a blank line.
 | Song title (musicals) | A line starting with `~~` | `~~ The Long Way Home` |
 | Lyric (musicals) | A line starting with `~` (Fountain's lyric mark), under a cue or on its own | `~I walked the road alone` |
 | Speaker beside the one above | The cue, then `^` (Fountain's dual-dialogue mark); its parentheticals, dialogue and lyrics stay under it | `BEN ^` |
+| Character continuing in the same dialogue column | The cue, then `^=`; its parentheticals, dialogue and lyrics stay stacked in the column above | `CY ^=` |
 
 Rules for lines that could be either a character cue or a direction:
 
@@ -77,21 +78,21 @@ ANNA
 ~Until you
 ```
 
-Two to six characters can speak at once, one column each from the left: the
-first cue is written plainly and each cue beside it carries the caret. The
-speech under a cue belongs to that cue's column, and a direction, heading or
-transition ends the row. A plain cue also starts a new row, so two rows can sit
-one under the other.
+Two to six dialogue columns can appear in a shared row. The first cue is
+written plainly and each cue beside it carries the caret. A cue entered below
+another character in the same column carries `^=`; its dialogue remains stacked
+in that column. A direction, heading or transition ends the row. A plain cue
+also starts a new row, so two rows can sit one under the other.
 
 ```
 ANNA
 I told you.
 
+CY ^=
+You never listen.
+
 BEN ^
 And I warned you.
-
-CY ^
-You never listen.
 ```
 
 Emphasis uses markdown: `*italic*`, `**bold**`, `_underline_`.
