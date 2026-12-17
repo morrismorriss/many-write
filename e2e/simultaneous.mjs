@@ -100,6 +100,15 @@ await page.keyboard.press("Enter");
 ok((await pill()) === "Character", "Enter after a speech opens the next speaker's cue");
 ok(await page.locator(".popup-menu[data-kind=names]").isVisible(), "the character popup opens with it");
 ok((await allSims()).at(-1) === "1", "and the cue stands in the same column");
+await type("Cy");
+await page.keyboard.press("Enter");
+ok((await pill()) === "Dialogue", "Enter after the new character name opens its dialogue");
+ok((await allSims()).at(-1) === "1", "the named character stays in the same column");
+await type("Again.");
+cols = await columns();
+ok(cols.join() === "1,1,31,31,31,31", `the new character and speech stay stacked in the column (${cols.join(", ")})`);
+await page.keyboard.press("Enter");
+ok((await pill()) === "Character", "Enter after that speech opens another cue in the same column");
 await page.keyboard.press("Enter");
 ok((await pill()) === "Character", "Enter on the empty cue leaves the row, on a cue");
 ok((await allSims()).at(-1) === "-", "and that cue is an ordinary, full-width line");
@@ -111,7 +120,7 @@ await page.keyboard.press("Enter");
 ok((await pill()) === "Character", "and back round to a cue");
 
 // ---- "/simultaneous" does the same, from the slash menu
-await type("Cy");
+await type("Mara");
 await page.keyboard.press("Enter");
 await type("Third.");
 await page.keyboard.press("Enter");
@@ -129,7 +138,7 @@ await type("^");
 await page.keyboard.press("Enter");
 await type("Fifth.");
 cols = await columns();
-ok(cols.join() === "1,1,31,31,1,1,21,21,41,41", `a third speaker makes a row of three, evenly spread, under the pair above (${cols.join(", ")})`);
+ok(cols.join() === "1,1,31,31,31,31,1,1,21,21,41,41", `a third speaker makes a row of three, evenly spread, under the pair above (${cols.join(", ")})`);
 await page.keyboard.press("Enter");
 await page.keyboard.press("Enter");
 await type("Fay");
@@ -145,7 +154,7 @@ await page.screenshot({ path: path.join(SHOTS, "simultaneous-rows.png") });
 await page.waitForTimeout(1200);
 const duet = fs.readFileSync(path.join(DIR, "Test Duet", "manuscript", "01-act-one", "01-scene-1.md"), "utf8");
 ok(/^ANNA\nLeft\.$/m.test(duet), "the first speaker stays plain in the file");
-ok(/^BEN \^\nRight\.$/m.test(duet), "the second speaker is marked with a caret");
+ok(/^BEN \^\nRight\.\n\nCY \^=\nAgain\.$/m.test(duet), "and the next character in that column uses the continuation marker");
 ok(/^DEE \^\nFourth\.$/m.test(duet), "and so is the third");
 
 // ---- taking a speaker out closes the row up

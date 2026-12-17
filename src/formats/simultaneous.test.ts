@@ -39,6 +39,21 @@ describe("simultaneous rows", () => {
     ]);
   });
 
+  it("stacks sequential character cues in the same column", () => {
+    const doc = [...cue("ANNA", 0), ...cue("CY", 0), ...cue("BEN", 1)];
+    expect(simRowAt(doc, 0)).toEqual({ start: 0, end: 6, columns: 2 });
+    expect(simRowAt(doc, 4)).toEqual({ start: 0, end: 6, columns: 2 });
+    expect(normalizeSim(doc)).toEqual([0, 0, 0, 0, 1, 1]);
+    expect(gridCells(doc).map((cell) => [cell.row, cell.col, cell.cols])).toEqual([
+      [1, 0, 2],
+      [2, 0, 2],
+      [3, 0, 2],
+      [4, 0, 2],
+      [1, 1, 2],
+      [2, 1, 2],
+    ]);
+  });
+
   it("does not treat a lone column as simultaneous", () => {
     const doc = lines(["character", 0], ["dialogue", 0]);
     expect(gridCells(doc)).toEqual([
@@ -56,15 +71,15 @@ describe("simultaneous rows", () => {
       [1, 1, 2],
       [2, 1, 2],
     ]);
-    // Named and let go, it opens the next column.
-    const moved = [...cue("ANNA", 0), ...cue("CY", 1), ...cue("BEN", 2)];
+    // Named and let go, the cue remains in the column it was opened in.
+    const moved = [...cue("ANNA", 0), ...cue("CY", 0), ...cue("BEN", 1)];
     expect(gridCells(moved).map((c) => [c.row, c.col, c.cols])).toEqual([
-      [1, 0, 3],
-      [2, 0, 3],
-      [1, 1, 3],
-      [2, 1, 3],
-      [1, 2, 3],
-      [2, 2, 3],
+      [1, 0, 2],
+      [2, 0, 2],
+      [3, 0, 2],
+      [4, 0, 2],
+      [1, 1, 2],
+      [2, 1, 2],
     ]);
   });
 
@@ -144,23 +159,24 @@ describe("normalising rows", () => {
   it("keeps the cue Enter opened in the column being written", () => {
     const empty = [...cue("ANNA", 0), { type: "character", sim: 0, text: "" }, ...cue("BEN", 1)];
     expect(normalizeSim(empty, 2)).toEqual([0, 0, 0, 1, 1]);
-    // Named, it takes the column beside its speaker, and the one after moves up.
+    // Once named, it stays in the same column as its speaker.
     const named = [...cue("ANNA", 0), { type: "character", sim: 0, text: "CY" }, ...cue("BEN", 1)];
-    expect(normalizeSim(named, 2)).toEqual([0, 0, 1, 2, 2]);
+    expect(normalizeSim(named, 2)).toEqual([0, 0, 0, 1, 1]);
+    expect(normalizeSim(named)).toEqual([0, 0, 0, 1, 1]);
   });
 
   it("keeps an empty cue at the end of the last column there", () => {
     const empty = [...cue("ANNA", 0), ...cue("BEN", 1), { type: "character", sim: 1, text: "" }];
     expect(normalizeSim(empty, 4)).toEqual([0, 0, 1, 1, 1]);
-    // Named, it becomes the next speaker of the row.
+    // Named, it stays in the same column as the speaker above.
     const named = [...cue("ANNA", 0), ...cue("BEN", 1), { type: "character", sim: 1, text: "CY" }];
-    expect(normalizeSim(named, 4)).toEqual([0, 0, 1, 1, 2]);
-    expect(normalizeSim(named)).toEqual([0, 0, 1, 1, 2]);
+    expect(normalizeSim(named, 4)).toEqual([0, 0, 1, 1, 1]);
+    expect(normalizeSim(named)).toEqual([0, 0, 1, 1, 1]);
   });
 
-  it("treats a held cue with its own speech under it as a column", () => {
+  it("keeps a named held cue and its speech in the same column", () => {
     const doc = [...cue("ANNA", 0), ...cue("CY", 0), ...cue("BEN", 1)];
-    expect(normalizeSim(doc, 2)).toEqual([0, 0, 1, 1, 2, 2]);
+    expect(normalizeSim(doc, 2)).toEqual([0, 0, 0, 0, 1, 1]);
   });
 });
 

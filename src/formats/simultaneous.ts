@@ -64,18 +64,22 @@ export interface Row extends Group {
 }
 
 /**
- * The line that opens a row: a cue in the leftmost column. Two rows can sit one under the
- * other, so a row ends where the next first cue begins.
+ * The line that opens a row: a cue in the leftmost column that starts after another column.
+ * Repeated cues in column zero continue the same column.
  */
-export const opensRow = (line: SimLine) => line.type === "character" && simOf(line) === 0 && !isBlankCue(line);
+export const opensRow = (lines: SimLine[], i: number) =>
+  lines[i].type === "character" &&
+  simOf(lines[i]) === 0 &&
+  !isBlankCue(lines[i]) &&
+  (i === 0 || simOf(lines[i - 1]) !== 0);
 
 /** The simultaneous row holding line `i`, if it is in one. */
 export function simRowAt(lines: SimLine[], i: number): Row | null {
   if (i < 0 || i >= lines.length || simOf(lines[i]) < 0) return null;
   let start = i;
-  while (start > 0 && simOf(lines[start - 1]) >= 0 && !opensRow(lines[start])) start--;
+  while (start > 0 && simOf(lines[start - 1]) >= 0 && !opensRow(lines, start)) start--;
   let end = i + 1;
-  while (end < lines.length && simOf(lines[end]) >= 0 && !opensRow(lines[end])) end++;
+  while (end < lines.length && simOf(lines[end]) >= 0 && !opensRow(lines, end)) end++;
   let columns = 0;
   for (let k = start; k < end; k++) columns = Math.max(columns, simOf(lines[k]) + 1);
   return { start, end, columns };
@@ -107,9 +111,8 @@ export function joinColumn(lines: SimLine[], cueIndex: number): { column: number
 }
 
 /**
- * The column numbers a document should have. Columns are counted from the left in the order
- * the cues stand, so a speaker taken out of a row closes up: three speakers become two, and a
- * pair left with one speaker goes back to plain, full-width lines.
+ * The column numbers a document should have. Distinct column numbers are compacted from left
+ * to right, while sequential cues assigned to the same column stay stacked in that column.
  */
 export function normalizeSim(lines: SimLine[], held = -1): number[] {
   // `held` is the index of the cue Enter has just opened, while the cursor is on it: empty, it
@@ -131,9 +134,8 @@ export function normalizeSim(lines: SimLine[], held = -1): number[] {
       continue;
     }
     const row = simRowAt(rows, i)!;
-    // A named cue opens a column. Anything else — its speech, or a blank line left by a
-    // deletion — belongs to the column above, so taking a name out closes the row up.
-    const columns: Group[] = [];
+    // Named cues form speaker groups; groups with the same column number stay stacked together.
+    const columns: { sim: number; groups: Group[] }[] = [];
     for (let k = row.start; k < row.end; ) {
       if (rows[k].type !== "character" || (k === held && pinned >= 0) || blank(k)) {
         k++;
@@ -141,14 +143,22 @@ export function normalizeSim(lines: SimLine[], held = -1): number[] {
       }
       let end = k + 1;
       while (end < row.end && (isSpeechType(rows[end].type) || blank(end) || (end === held && pinned >= 0))) end++;
-      columns.push({ start: k, end });
+      const sim = k === held && pinned >= 0 ? pinned : simOf(lines[k]);
+      let column = columns.find((item) => item.sim === sim);
+      if (!column) {
+        column = { sim, groups: [] };
+        columns.push(column);
+      }
+      column.groups.push({ start: k, end });
       k = end;
     }
     for (let k = row.start; k < row.end; k++) out[k] = -1;
     if (columns.length >= 2 || pinned >= 1) columns.forEach((column, index) => {
-      for (let k = column.start; k < column.end; k++) if (k !== held || pinned < 0) out[k] = index;
+      for (const group of column.groups) {
+        for (let k = group.start; k < group.end; k++) if (k !== held || pinned < 0) out[k] = index;
+      }
     });
-    // The cue being typed keeps the column it was opened in until the name is written.
+    // A held blank cue keeps the column it was opened in while the name is being typed.
     if (pinned >= 0) out[held] = pinned;
     i = row.end;
   }

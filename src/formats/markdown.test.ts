@@ -300,6 +300,21 @@ And I warned you.
     expect(parseScript(md).blocks.map((b) => b.sim ?? -1)).toEqual([0, 0, 1, 1]);
   });
 
+  it("round-trips sequential speakers in the same column", () => {
+    const md = `ANNA
+I told you.
+
+CY ^=
+Again.
+
+BEN ^
+And I warned you.
+`;
+    const { blocks } = parseScript(md);
+    expect(blocks.map((b) => b.sim ?? -1)).toEqual([0, 0, 0, 0, 1, 1]);
+    expect(serializeScript({ blocks, frontMatter: null })).toBe(md);
+  });
+
   it("takes up to six speakers in a row", () => {
     const names = ["ANNA", "BEN", "CY", "DEE", "EVE", "FLO"];
     const md = names.map((n, i) => `${n}${i ? " ^" : ""}\nLine ${i + 1}.`).join("\n\n") + "\n";
@@ -325,6 +340,14 @@ BEN ^
 Hello.
 `;
     expect(parseScript(md).blocks.map((b) => b.sim ?? -1)).toEqual([-1, -1, -1]);
+    expect(serializeScript(parseScript(md))).toBe(md);
+  });
+
+  it("leaves a same-column marker alone when no speaker is directly above", () => {
+    const md = `CY ^=
+Hello.
+`;
+    expect(parseScript(md).blocks.map((b) => b.sim ?? -1)).toEqual([-1, -1]);
     expect(serializeScript(parseScript(md))).toBe(md);
   });
 });

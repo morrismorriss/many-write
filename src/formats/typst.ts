@@ -502,9 +502,9 @@ export function generateTypst(template: Template, meta: ProjectMeta, items: Manu
       if (beside(b)) {
         // Speakers one beside another: a grid, one cell per speaker (see `sim` in the template).
         // A row ends where the next one starts, so two rows in a row stay apart.
-        if (index > 0 && beside(item.blocks[index - 1]) && !opensRow(b)) continue;
+        if (index > 0 && beside(item.blocks[index - 1]) && !opensRow(item.blocks, index)) continue;
         let end = index + 1;
-        while (end < item.blocks.length && beside(item.blocks[end]) && !opensRow(item.blocks[end])) end++;
+        while (end < item.blocks.length && beside(item.blocks[end]) && !opensRow(item.blocks, end)) end++;
         const row = item.blocks.slice(index, end);
         const columns = Math.max(...row.map((x) => x.sim ?? 0)) + 1;
         emit(`#sim(${columns}, `);

@@ -22,7 +22,7 @@
 //   !NOBODY MOVES.                forced direction (would otherwise look like a cue)
 
 import { listNumbers, MAX_INDENT, type ElementType, type FileMode } from "./templates";
-import { joinColumn } from "./simultaneous";
+import { joinColumn, speakerGroupAt } from "./simultaneous";
 import { parseZine, serializeZine, type ZineBox } from "./zine";
 
 export interface Run {
@@ -268,7 +268,7 @@ export function looksLikeCue(line: string): boolean {
   const t = line.trim();
   if (!t || t.length > 60 || !/\p{L}/u.test(t)) return false;
   // Ignore an extension like (V.O.) or (cont'd) when checking case.
-  const name = t.replace(/\(.*\)\s*$/, "").replace(/\^$/, "").trim();
+  const name = t.replace(/\(.*\)\s*$/, "").replace(/\^=?$/, "").trim();
   if (!name || !/\p{L}/u.test(name)) return false;
   return name === name.toUpperCase() && !TRANSITION_RE.test(t) && !SCENE_HEADING_RE.test(t);
 }
@@ -327,9 +327,23 @@ export function parseScript(text: string): ParsedDoc {
     const forcedCue = t.startsWith("@");
     if (forcedCue || (looksLikeCue(t) && !t.startsWith("!") && !isBlank(lines[i + 1]))) {
       let cue = forcedCue ? t.slice(1).trim() : t;
-      // A trailing "^" (Fountain's dual-dialogue mark) puts this cue beside the speaker above.
+      // "^" puts this cue beside the speaker above; "^=" continues in the same column.
       let sim = -1;
-      if (/\^$/.test(cue)) {
+      if (/\^=$/.test(cue)) {
+        const above = speakerGroupAt(blocks, blocks.length - 1);
+        const aboveSim = above ? blocks[above.start].sim ?? -1 : -1;
+        if (aboveSim >= 0) {
+          cue = cue.replace(/\s*\^=$/, "").trim();
+          sim = aboveSim;
+        } else {
+          const join = joinColumn(blocks, blocks.length);
+          if (join?.first) {
+            cue = cue.replace(/\s*\^=$/, "").trim();
+            for (let k = join.first.start; k < join.first.end; k++) blocks[k] = { ...blocks[k], sim: 0 };
+            sim = 0;
+          }
+        }
+      } else if (/\^$/.test(cue)) {
         const join = joinColumn(blocks, blocks.length);
         if (join) {
           cue = cue.replace(/\s*\^$/, "").trim();
@@ -415,8 +429,9 @@ export function serializeScript(doc: ParsedDoc, actionType: ElementType = "direc
           }
         }
         const name = text.toUpperCase().replace(/\n/g, " ");
-        // A second or later speaker in a simultaneous row: the caret, as Fountain writes dual dialogue.
-        const together = (b.sim ?? -1) > 0 ? " ^" : "";
+        const above = speakerGroupAt(bs, i - 1);
+        const aboveSim = above ? bs[above.start].sim ?? -1 : -1;
+        const together = (b.sim ?? -1) >= 0 && aboveSim === b.sim ? " ^=" : (b.sim ?? -1) > 0 ? " ^" : "";
         const cue = (lines.length && looksLikeCue(name) ? name : `@${name}`) + together;
         groups.push([cue, ...lines].join("\n"));
         i = j - 1;

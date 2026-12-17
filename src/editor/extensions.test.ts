@@ -29,6 +29,19 @@ describe("simultaneous dialogue", () => {
     expect(docToBlocks(doc)).toEqual(blocks);
   });
 
+  it("keeps sequential character cues stacked in the same column", () => {
+    const blocks = [
+      { type: "character" as const, runs: [{ text: "ANNA" }], sim: 0 },
+      { type: "dialogue" as const, runs: [{ text: "Left." }], sim: 0 },
+      { type: "character" as const, runs: [{ text: "CY" }], sim: 0 },
+      { type: "dialogue" as const, runs: [{ text: "Again." }], sim: 0 },
+      { type: "character" as const, runs: [{ text: "BEN" }], sim: 1 },
+      { type: "dialogue" as const, runs: [{ text: "Right." }], sim: 1 },
+    ];
+    const doc = schema.nodeFromJSON(blocksToContent(blocks, play));
+    expect(docToBlocks(doc)).toEqual(blocks);
+  });
+
   it("writes the column into the line's HTML, and leaves an ordinary line unmarked", () => {
     const content = blocksToContent(
       [
