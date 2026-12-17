@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_TOGETHER, gridCells, gridStyle, joinColumn, normalizeSim, simRowAt, speakerGroupAt, type SimLine } from "./simultaneous";
+import { MAX_TOGETHER, cueFollows, gridCells, gridStyle, joinColumn, normalizeSim, simRowAt, speakerGroupAt, type SimLine } from "./simultaneous";
 
 const lines = (...spec: [string, number?][]): SimLine[] => spec.map(([type, sim]) => (sim === undefined ? { type } : { type, sim }));
 
@@ -44,6 +44,27 @@ describe("simultaneous rows", () => {
     expect(gridCells(doc)).toEqual([
       { row: 1, col: -1, cols: 1 },
       { row: 2, col: -1, cols: 1 },
+    ]);
+  });
+
+  it("draws the empty cue Enter opened in its column, without splitting the row", () => {
+    const typing = [...cue("ANNA", 0), { type: "character", sim: 0, text: "" }, ...cue("BEN", 1)];
+    expect(gridCells(typing, 2).map((c) => [c.row, c.col, c.cols])).toEqual([
+      [1, 0, 2],
+      [2, 0, 2],
+      [3, 0, 2],
+      [1, 1, 2],
+      [2, 1, 2],
+    ]);
+    // Named and let go, it opens the next column.
+    const moved = [...cue("ANNA", 0), ...cue("CY", 1), ...cue("BEN", 2)];
+    expect(gridCells(moved).map((c) => [c.row, c.col, c.cols])).toEqual([
+      [1, 0, 3],
+      [2, 0, 3],
+      [1, 1, 3],
+      [2, 1, 3],
+      [1, 2, 3],
+      [2, 2, 3],
     ]);
   });
 
@@ -118,5 +139,51 @@ describe("normalising rows", () => {
   it("leaves a well-formed row and normal lines alone", () => {
     const doc = [...cue("ANNA", 0), ...cue("BEN", 1), { type: "direction" }, ...cue("CY")];
     expect(normalizeSim(doc)).toEqual([0, 0, 1, 1, -1, -1, -1]);
+  });
+
+  it("keeps the cue Enter opened in the column being written", () => {
+    const empty = [...cue("ANNA", 0), { type: "character", sim: 0, text: "" }, ...cue("BEN", 1)];
+    expect(normalizeSim(empty, 2)).toEqual([0, 0, 0, 1, 1]);
+    // Named, it takes the column beside its speaker, and the one after moves up.
+    const named = [...cue("ANNA", 0), { type: "character", sim: 0, text: "CY" }, ...cue("BEN", 1)];
+    expect(normalizeSim(named, 2)).toEqual([0, 0, 1, 2, 2]);
+  });
+
+  it("keeps an empty cue at the end of the last column there", () => {
+    const empty = [...cue("ANNA", 0), ...cue("BEN", 1), { type: "character", sim: 1, text: "" }];
+    expect(normalizeSim(empty, 4)).toEqual([0, 0, 1, 1, 1]);
+    // Named, it becomes the next speaker of the row.
+    const named = [...cue("ANNA", 0), ...cue("BEN", 1), { type: "character", sim: 1, text: "CY" }];
+    expect(normalizeSim(named, 4)).toEqual([0, 0, 1, 1, 2]);
+    expect(normalizeSim(named)).toEqual([0, 0, 1, 1, 2]);
+  });
+
+  it("treats a held cue with its own speech under it as a column", () => {
+    const doc = [...cue("ANNA", 0), ...cue("CY", 0), ...cue("BEN", 1)];
+    expect(normalizeSim(doc, 2)).toEqual([0, 0, 1, 1, 2, 2]);
+  });
+});
+
+describe("the cue Enter opens in a row", () => {
+  it("follows the last speech of a column", () => {
+    const doc = [...cue("ANNA", 0), ...cue("BEN", 1)];
+    expect(cueFollows(doc, 1)).toBe(true);
+    expect(cueFollows(doc, 3)).toBe(true);
+    // A cue is not speech; Enter on it writes its dialogue.
+    expect(cueFollows(doc, 0)).toBe(false);
+  });
+
+  it("waits until the column has no more speech below", () => {
+    const doc: SimLine[] = [{ type: "character", sim: 0 }, { type: "dialogue", sim: 0 }, { type: "dialogue", sim: 0 }, ...cue("BEN", 1)];
+    expect(cueFollows(doc, 1)).toBe(false);
+    expect(cueFollows(doc, 2)).toBe(true);
+    expect(cueFollows(doc, 4)).toBe(true);
+  });
+
+  it("leaves a full row, or speech that is not in one, alone", () => {
+    const six = [...cue("ANNA", 0), ...cue("BEN", 1), ...cue("CY", 2), ...cue("DEE", 3), ...cue("EVE", 4), ...cue("FLO", 5)];
+    expect(MAX_TOGETHER).toBe(6);
+    expect(cueFollows(six, 11)).toBe(false);
+    expect(cueFollows([...cue("ANNA")], 1)).toBe(false);
   });
 });

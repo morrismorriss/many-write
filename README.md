@@ -113,6 +113,8 @@ In a stage play or screenplay, type **/song** to start a song anywhere in a scen
 
 Two to six characters can speak together, each in their own column, left to right, in a stage play, a screenplay, or a play in a collection. Write a cue and its lines, then start the next speaker under it and press **/simultaneous** (or type `^` at the end of the cue): the two names move side by side, each with its own dialogue underneath. Repeat for a third, up to six.
 
+In a row, **Enter** after the last line of a column opens the next speaker's cue in that same column, with the list of characters already used in the script to pick from; the cue takes its own column once it has a name. Enter on that empty cue leaves the row for an ordinary, full-width cue. Shift-Enter adds another line to the same speech.
+
 To move a name that is already written, put the cursor on its line and press **/simultaneous** again: it joins the speaker above. To take a speaker out of a row, select the speaker and its lines and delete them.
 
 On the page, and in DOCX and EPUB exports, the speakers sit in a shared row, one column each, and their dialogue wraps inside its column. Files write the second and later cues with a trailing `^`, Fountain's dual-dialogue mark, so a script read elsewhere keeps the pairing.

@@ -9,7 +9,7 @@ import { parseDoc, serializeDoc, adaptScriptTypes, noteNumbers, type Block, type
 import { linkTarget, URL_RE } from "../formats/typst";
 import { openUrl } from "../lib/backend";
 import { inTextCitation, noteEntry, sourceLabel, sourceMatches, type CitationStyle, type ReferenceStyle, type Source } from "../formats/citations";
-import { gridCells, gridStyle, isSpeechType, joinColumn, MAX_TOGETHER, normalizeSim, simRowAt, speakerGroupAt, type SimLine } from "../formats/simultaneous";
+import { cueFollows, gridCells, gridStyle, isSpeechType, joinColumn, MAX_TOGETHER, normalizeSim, simRowAt, speakerGroupAt, type SimLine } from "../formats/simultaneous";
 import { newId } from "../project/model";
 
 // --------------------------------------------------------------- schema
@@ -299,16 +299,16 @@ function setSim(tr: Transaction, line: TopLine, sim: number) {
 }
 
 /**
- * The cue Enter has just opened beside a simultaneous row, while the cursor is on it. It keeps
- * its own column even before it has a name; left empty, it goes away.
+ * The cue Enter has just opened in a simultaneous row, while the cursor is on it. It keeps
+ * its column even before it has a name, so the name popup opens there; left empty, it goes away.
  */
 const heldCueKey = new PluginKey<number | null>("mw-held-cue");
 
-/** The position of the held cue in `state`, if it is still a side cue with the cursor on it. */
+/** The position of the held cue in `state`, if it is still a cue with the cursor on it. */
 function heldCueIn(state: EditorState, pos: number | null): number | null {
   if (pos === null) return null;
   const node = state.doc.nodeAt(pos);
-  if (!node || node.type.name !== "element" || node.attrs.type !== "character" || ((node.attrs.sim as number) ?? -1) < 1) return null;
+  if (!node || node.type.name !== "element" || node.attrs.type !== "character" || ((node.attrs.sim as number) ?? -1) < 0) return null;
   const { $from } = state.selection;
   return $from.depth >= 1 && $from.before(1) === pos ? pos : null;
 }
@@ -844,10 +844,17 @@ function handleEnter(view: EditorView, template: Template): boolean {
   let nextType = atEnd ? (template.afterEnter[type] ?? type) : type;
   if (nextType === "todo_done") nextType = "todo";
   if (atEnd) nextType = songAware(tr.doc, $at.index(0) + 1, nextType, template);
-  // In a simultaneous row, Enter after a speech opens another line below it in the same
-  // column (Tab changes its type). Enter on that line while it is empty leaves the row.
-  if (sim >= 0 && atEnd && type !== "character" && nextType === "character") nextType = type === "lyric" ? "lyric" : "dialogue";
+  // In a simultaneous row, Enter after the last speech of a column opens the next speaker's
+  // cue in that same column, so the character popup is right there to pick the name. A row of
+  // six, or a line with more of its speech below it, carries on in the column as before; Enter
+  // on the empty cue leaves the row.
+  let holdCue = false;
+  if (sim >= 0 && atEnd && type !== "character" && nextType === "character") {
+    if (cueFollows(topLines(tr.doc), $at.index(0))) holdCue = true;
+    else nextType = "dialogue";
+  }
   tr = tr.split(at, 1, [{ type: state.schema.nodes.element, attrs: { type: nextType, indent: isListType(nextType) ? indent : 0, sim } }]);
+  if (holdCue) tr = tr.setMeta(heldCueKey, at + 1);
   // The new line's content starts two positions after the split point.
   tr = tr.setSelection(TextSelection.create(tr.doc, at + 2));
   if (nextType === "parenthetical" && atEnd) {
@@ -1052,7 +1059,8 @@ export const ScriptKeys = Extension.create<ScriptKeysOptions>({
             // Scripts: simultaneous speakers share a line, split across a grid.
             if (tmpl.mode === "script") {
               const simLines = topLines(state.doc);
-              gridCells(simLines).forEach((cell, i) =>
+              const held = heldCueKey.getState(state) ?? null;
+              gridCells(simLines, held === null ? -1 : simLines.findIndex((l) => l.pos === held)).forEach((cell, i) =>
                 decos.push(Decoration.node(simLines[i].pos, simLines[i].pos + simLines[i].size, { style: gridStyle(cell) })),
               );
             }
@@ -1156,19 +1164,22 @@ export const ScriptKeys = Extension.create<ScriptKeysOptions>({
         },
         // Keep every line's type valid for the template (e.g. after pasting HTML).
         appendTransaction(trs, old, state) {
-          // A side cue opened by Enter and left empty goes away once the cursor leaves it.
+          // A cue Enter opened is let go once the cursor leaves it: empty, it goes away; named
+          // in the first column, it takes the column beside its speaker so it cannot open a row.
           const wasHeld = heldCueKey.getState(old) ?? null;
-          let dropped: Transaction | null = null;
+          let first: Transaction | null = null;
           if (wasHeld !== null && heldCueKey.getState(state) === null && !trs.some((t) => t.getMeta(heldCueKey) !== undefined)) {
             let pos: number | null = wasHeld;
             for (const t of trs) pos = pos === null ? null : t.mapping.mapResult(pos).deleted ? null : t.mapping.map(pos);
             const node = pos === null ? null : state.doc.nodeAt(pos);
-            if (pos !== null && node?.type.name === "element" && node.attrs.type === "character" && !node.textContent.trim() && ((node.attrs.sim as number) ?? -1) >= 0) {
-              dropped = state.tr.delete(pos, pos + node.nodeSize);
+            if (pos !== null && node?.type.name === "element" && node.attrs.type === "character") {
+              const sim = (node.attrs.sim as number) ?? -1;
+              if (!node.textContent.trim() && sim >= 0) first = state.tr.delete(pos, pos + node.nodeSize);
+              else if (node.textContent.trim() && sim === 0) first = state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, sim: 1 });
             }
           }
-          // The rows are put right on the next round, once the empty cue is gone.
-          if (dropped) return dropped;
+          // The rows are put right on the next round, once the cue has been let go.
+          if (first) return first;
           if (!trs.some((t) => t.docChanged)) return null;
           const tmpl = options.getTemplate();
           const fallback: ElementType = tmpl.mode === "poem" ? "line" : tmpl.mode === "script" ? (hasType(tmpl, "action") ? "action" : "direction") : "paragraph";

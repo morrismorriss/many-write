@@ -112,11 +112,17 @@ export function joinColumn(lines: SimLine[], cueIndex: number): { column: number
  * pair left with one speaker goes back to plain, full-width lines.
  */
 export function normalizeSim(lines: SimLine[], held = -1): number[] {
-  // `held` is the index of a cue just opened beside the row by Enter: it stands in its own
-  // column while it is still empty, so the writer has somewhere to type the name.
+  // `held` is the index of the cue Enter has just opened, while the cursor is on it: empty, it
+  // stays in the column the writer is working in, so the name can be typed there. A cue at
+  // column 0 would otherwise open a new row, so it is read as a side cue until it is named.
+  const heldLine = held >= 0 && held < lines.length ? lines[held] : null;
+  const pinned = heldLine && isBlankCue(heldLine) ? simOf(heldLine) : -1;
   const blank = (k: number) => k !== held && isBlankCue(lines[k]);
   // Only a cue or a speaker's own lines can stand in a row; anything else ends it.
-  const rows = lines.map((l) => ({ type: l.type, sim: l.type === "character" || isSpeechType(l.type) ? simOf(l) : -1 }));
+  const rows = lines.map((l, k) => ({
+    type: l.type,
+    sim: l.type === "character" || isSpeechType(l.type) ? (k === held ? Math.max(1, simOf(l)) : simOf(l)) : -1,
+  }));
   const out = rows.map((l) => l.sim);
   let i = 0;
   while (i < rows.length) {
@@ -129,22 +135,38 @@ export function normalizeSim(lines: SimLine[], held = -1): number[] {
     // deletion — belongs to the column above, so taking a name out closes the row up.
     const columns: Group[] = [];
     for (let k = row.start; k < row.end; ) {
-      if (rows[k].type !== "character" || blank(k)) {
+      if (rows[k].type !== "character" || (k === held && pinned >= 0) || blank(k)) {
         k++;
         continue;
       }
       let end = k + 1;
-      while (end < row.end && (isSpeechType(rows[end].type) || blank(end))) end++;
+      while (end < row.end && (isSpeechType(rows[end].type) || blank(end) || (end === held && pinned >= 0))) end++;
       columns.push({ start: k, end });
       k = end;
     }
     for (let k = row.start; k < row.end; k++) out[k] = -1;
-    if (columns.length >= 2) columns.forEach((column, index) => {
-      for (let k = column.start; k < column.end; k++) out[k] = index;
+    if (columns.length >= 2 || pinned >= 1) columns.forEach((column, index) => {
+      for (let k = column.start; k < column.end; k++) if (k !== held || pinned < 0) out[k] = index;
     });
+    // The cue being typed keeps the column it was opened in until the name is written.
+    if (pinned >= 0) out[held] = pinned;
     i = row.end;
   }
   return out;
+}
+
+/**
+ * Whether Enter at the end of the line at `i` opens the next speaker's cue in its own
+ * column: the line is the last of its column, and the row has room for another speaker.
+ * The new cue starts a new column in the row once it has a name.
+ */
+export function cueFollows(lines: SimLine[], i: number): boolean {
+  if (i < 0 || i >= lines.length || !isSpeechType(lines[i].type)) return false;
+  const row = simRowAt(lines, i);
+  if (!row || row.columns >= MAX_TOGETHER) return false;
+  const column = simOf(lines[i]);
+  for (let k = i + 1; k < row.end; k++) if (simOf(lines[k]) === column) return false;
+  return true;
 }
 
 export interface Cell {
@@ -157,12 +179,15 @@ export interface Cell {
 }
 
 /** Where each line sits in the editor's grid. */
-export function gridCells(lines: SimLine[]): Cell[] {
-  const cells: Cell[] = lines.map(() => ({ row: 0, col: -1, cols: 1 }));
+export function gridCells(lines: SimLine[], held = -1): Cell[] {
+  // The cue the cursor is on is read as a side cue, so a name typed in column 0 does not
+  // split the row while it is being written.
+  const rows = lines.map((l, k) => (k === held ? { ...l, sim: Math.max(1, simOf(l)) } : l));
+  const cells: Cell[] = rows.map(() => ({ row: 0, col: -1, cols: 1 }));
   let row = 1;
   let i = 0;
-  while (i < lines.length) {
-    const r = simRowAt(lines, i);
+  while (i < rows.length) {
+    const r = simRowAt(rows, i);
     if (!r || r.columns < 2) {
       cells[i] = { row: row++, col: -1, cols: 1 };
       i++;
@@ -173,6 +198,7 @@ export function gridCells(lines: SimLine[]): Cell[] {
     const placed = new Map<number, number>();
     let height = 1;
     for (let k = r.start; k < r.end; k++) {
+      // The cue being typed is drawn in its own column, not the one it is read as.
       const col = simOf(lines[k]);
       const down = placed.get(col) ?? 0;
       cells[k] = { row: row + down, col, cols: r.columns };
