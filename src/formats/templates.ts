@@ -500,6 +500,8 @@ export interface MatterPreset {
   hint?: string;
   /** The type of the page's first line (a dedication is centred, a source has a hanging indent). */
   firstType?: ElementType;
+  /** Books: generate a linked list of manuscript chapters on this page. */
+  chapterList?: boolean;
 }
 
 export const MATTER_PRESETS: MatterPreset[] = [
@@ -513,6 +515,7 @@ export const MATTER_PRESETS: MatterPreset[] = [
   { title: "Time and place", where: "front", forTemplates: ["stage-play"], content: "", hint: "A kitchen in a small town. The present." },
   { title: "Production history", where: "front", forTemplates: ["stage-play"], content: "", hint: "First performed at …" },
   { title: "Preface", where: "front", forTemplates: ["book", "article"], content: "", hint: "Why this book, and how to read it…" },
+  { title: "Chapters", where: "front", forTemplates: ["book"], content: "", hint: "Chapter titles are generated automatically.", chapterList: true },
   { title: "Acknowledgements", where: "back", content: "", hint: "Thank you to…" },
   { title: "Afterword", where: "back", forTemplates: ["book"], content: "" },
   { title: "About the author", where: "back", content: "", hint: "A few lines about you…" },

@@ -16,7 +16,7 @@ export type ManuscriptItem =
   /** `section`: part of a book chapter; it runs on from the one before, with no heading or page break. */
   | { kind: "doc"; id: string; title: string; blocks: Block[]; notes?: Note[]; section?: boolean }
   /** A front or back matter page: typeset as plain prose on its own page. */
-  | { kind: "matter"; id: string; title: string; blocks: Block[]; notes?: Note[]; where: "front" | "back" };
+  | { kind: "matter"; id: string; title: string; blocks: Block[]; notes?: Note[]; where: "front" | "back"; chapterList?: boolean };
 
 export interface ProjectMeta {
   title: string;
@@ -106,6 +106,12 @@ export const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"]*[^\s<>".,;:!?)\]}'’”]
 /** The address a link opens: "www.example.com" gets https://. */
 export function linkTarget(url: string): string {
   return /^https?:\/\//i.test(url) ? url : `https://${url}`;
+}
+
+export function bookChapters(items: ManuscriptItem[]): { id: string; title: string; label: string }[] {
+  return items
+    .filter((item) => item.kind === "folder" && item.chapter || item.kind === "doc" && !item.section)
+    .map((item, index) => ({ id: item.id, title: item.title, label: `mw-chapter-${index + 1}` }));
 }
 
 /** A piece of text as Typst string literals, with web addresses made into links. */
@@ -234,6 +240,7 @@ export function generateTypst(template: Template, meta: ProjectMeta, items: Manu
   };
   const revMark = (docId: string, index: number) => (prod?.revised.get(docId)?.has(index) ? "#mw-rev()" : "");
   const image = (b: Block) => `#block(above: 1em, below: 0pt, width: 100%, align(center, image(${str("/" + (b.src ?? "").replace(/^\/+/, ""))}, width: 75%)))\n`;
+  const chapterLabels = new Map(bookChapters(items).map((chapter) => [chapter.id, chapter.label]));
 
   // Chicago notes: number every marker in reading order, and gather endnotes for the end.
   const notePlacement: NotePlacement | null =
@@ -377,11 +384,17 @@ export function generateTypst(template: Template, meta: ProjectMeta, items: Manu
       const hstart = bytes;
       // Matter page titles stay off the page, like scene titles; an essay's
       // Works Cited or Bibliography page keeps the heading its style requires.
-      emit(`#matter-start(${str(template.id === "essay" ? item.title : "")}, first: ${first}, centered: ${centered})\n`);
+      emit(`#matter-start(${str(template.id === "essay" || (template.id === "book" && item.chapterList) ? item.title : "")}, first: ${first}, centered: ${centered})\n`);
       afterHeading = false;
       elements.push({ id: elementId(item.id, headingIndex), kind: "heading", start: hstart, end: bytes });
       first = false;
       let mprev = "none";
+      if (template.id === "book" && item.chapterList) {
+        for (const chapter of bookChapters(items)) {
+          emit(`#matter-el("paragraph", ${mprev})[#link(<${chapter.label}>)[#${str(chapter.title)}]]\n`);
+          mprev = '"paragraph"';
+        }
+      }
       const mlast = lastFilled(item.blocks);
       item.blocks.forEach((b, index) => {
         if (b.type === "image") {
@@ -405,7 +418,7 @@ export function generateTypst(template: Template, meta: ProjectMeta, items: Manu
       const hstart = bytes;
       if (item.chapter && template.id === "book") {
         // A chapter made of sections: the chapter heading, then its sections run on.
-        emit(`#doc-start(${str(item.title)}, first: ${first})\n`);
+        emit(`#doc-start(${str(item.title)}, first: ${first}) <${chapterLabels.get(item.id)}>\n`);
         elements.push({ id: elementId(item.id, headingIndex), kind: "folder_heading", start: hstart, end: bytes });
         first = false;
         afterHeading = false;
@@ -427,6 +440,8 @@ export function generateTypst(template: Template, meta: ProjectMeta, items: Manu
     } else if (template.id === "document") {
       // Each page of a document starts a new page, except straight after its part's heading.
       emit(`#doc-start(${str(item.title)}, first: ${first || afterHeading})\n`);
+    } else if (template.id === "book") {
+      emit(`#doc-start(${str(item.title)}, first: ${first}) <${chapterLabels.get(item.id)}>\n`);
     } else {
       emit(`#doc-start(${str(item.title)}, first: ${first})\n`);
     }

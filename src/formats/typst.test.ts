@@ -170,6 +170,25 @@ describe("generated Typst", () => {
     expect(doc.blocks.filter((x) => x.kind === "chapter").map((x) => x.runs[0].text)).toEqual(["The Storm", "Morning"]);
     expect(doc.blocks.some((x) => x.kind === "page_break")).toBe(false);
   });
+  it("generates a front-matter chapter list with links to each chapter", () => {
+    const items = [
+      { kind: "matter" as const, id: "toc", title: "Chapters", blocks: [], where: "front" as const, chapterList: true },
+      { kind: "folder" as const, id: "ch1", title: "The Storm", depth: 1, chapter: true },
+      { kind: "doc" as const, id: "s1", title: "Section 1", blocks: [b("paragraph", "Rain.")], section: true },
+      { kind: "doc" as const, id: "ch2", title: "Morning", blocks: [b("paragraph", "Sun.")] },
+    ];
+    const src = generateTypst(TEMPLATES.book, meta, items).source;
+    expect(src).toContain('#matter-start("Chapters"');
+    expect(src).toContain('#link(<mw-chapter-1>)[#"The Storm"]');
+    expect(src).toContain('#link(<mw-chapter-2>)[#"Morning"]');
+    expect(src).toContain('#doc-start("The Storm", first: false) <mw-chapter-1>');
+    expect(src).toContain('#doc-start("Morning", first: false) <mw-chapter-2>');
+    const doc = toExportDoc(TEMPLATES.book, meta, items, "x");
+    expect(doc.blocks.filter((x) => x.kind === "chapter_link").map((x) => [x.runs[0].text, x.label])).toEqual([
+      ["The Storm", "mw-chapter-1"],
+      ["Morning", "mw-chapter-2"],
+    ]);
+  });
   it("starts each page of a document on a new page, and runs screenplay, essay and article sections on", () => {
     const docs = [
       { kind: "doc" as const, id: "a", title: "One", blocks: [b("paragraph", "A.")] },
