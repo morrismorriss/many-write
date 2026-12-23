@@ -846,7 +846,7 @@ export class ProjectStore {
         walk(rootOf(this.data, "manuscript")?.children ?? [], 1, false);
       }
       for (const { node } of manuscriptOrder(this.data, where)) {
-        if (node.kind === "doc" && usable(node.id)) items.push({ kind: "matter", id: node.id, title: node.title, ...text(node.id), where });
+        if (node.kind === "doc" && usable(node.id)) items.push({ kind: "matter", id: node.id, title: node.title, ...text(node.id), where, ...(node.chapterList ? { chapterList: true } : {}) });
       }
     }
     return items;
@@ -874,6 +874,7 @@ export class ProjectStore {
     if (!node) return null;
     const role = roleOf(this.data, id);
     if (role === "front" || role === "back" || inMatterFolder(this.data, id)) {
+      if (node.chapterList && this.template.id === "book") return { text: "Chapter titles are generated automatically." };
       const p = presetFor(node.title);
       return p?.hint ? { text: p.hint, type: p.firstType } : null;
     }
@@ -1295,7 +1296,7 @@ export class ProjectStore {
     return { parentId: parentOf(this.data, sel.id)!.id, afterId: sel.id };
   }
 
-  async addDoc(parentId?: string, afterId?: string, role: Role = "manuscript", preset?: { title: string; content: string }, opts: { select?: boolean; atStart?: boolean } = {}) {
+  async addDoc(parentId?: string, afterId?: string, role: Role = "manuscript", preset?: { title: string; content: string; chapterList?: boolean }, opts: { select?: boolean; atStart?: boolean } = {}) {
     return this.enqueue(async () => {
       const parent = (parentId && this.node(parentId)) || rootOf(this.data, role);
       const r = roleOf(this.data, parent.id) ?? role;
@@ -1321,6 +1322,7 @@ export class ProjectStore {
                 ? "Note"
                 : "Page";
       const node: BinderNode = { id: newId(), kind: "doc", title: preset?.title ?? `${noun} ${count + 1}`, file: `~new-${newId()}.md` };
+      if (preset?.chapterList) node.chapterList = true;
       const kids = (parent.children ??= []);
       const at = afterId ? kids.findIndex((k) => k.id === afterId) + 1 : opts.atStart ? 0 : kids.length;
       kids.splice(at >= 0 ? at : kids.length, 0, node);
@@ -1733,6 +1735,7 @@ export function normalizeData(d: ProjectFile): ProjectFile {
     if (n.notes !== undefined && !isSafeNotesPath(n.notes)) delete n.notes;
     if (n.icon !== undefined && !isSafeId(n.icon)) delete n.icon;
     if (n.chapter !== undefined && (n.chapter !== true || n.kind !== "folder")) delete n.chapter;
+    if (n.chapterList !== undefined && (n.chapterList !== true || n.kind !== "doc")) delete n.chapterList;
   });
   if (d.sources !== undefined) {
     const list = Array.isArray(d.sources) ? d.sources.slice(0, 2000).map(cleanSource).filter((x): x is Source => !!x) : [];

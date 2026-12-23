@@ -887,6 +887,7 @@ pub fn epub(doc: &ExportDoc) -> Result<Vec<u8>, String> {
     let mut current: Option<(String, String)> = None;
     let mut prev_kind = String::new();
     let mut note_links = NoteLinks::new(doc);
+    let mut chapter_targets: HashMap<String, usize> = HashMap::new();
     for (bi, b) in doc.blocks.iter().enumerate() {
         let in_title_page = prev_kind.starts_with("title_page");
         // A typed title page is a chapter of its own; the page break after it ends it.
@@ -905,7 +906,11 @@ pub fn epub(doc: &ExportDoc) -> Result<Vec<u8>, String> {
                 chapters.push(c);
             }
             let title = if starts_chapter {
-                b.label.clone().filter(|l| !l.trim().is_empty()).unwrap_or_else(|| plain(&b.runs))
+                if b.kind == "chapter" {
+                    plain(&b.runs)
+                } else {
+                    b.label.clone().filter(|l| !l.trim().is_empty()).unwrap_or_else(|| plain(&b.runs))
+                }
             } else {
                 doc.title.clone()
             };
@@ -951,7 +956,24 @@ pub fn epub(doc: &ExportDoc) -> Result<Vec<u8>, String> {
             continue;
         }
         match b.kind.as_str() {
-            "chapter" | "title" | "matter_title" | "essay_title" | "essay_cover_title" => html.push_str(&format!("<h1>{inline}</h1>\n")),
+            "chapter" => {
+                if let Some(target) = b.label.as_deref() {
+                    chapter_targets.insert(target.to_string(), chapters.len());
+                    html.push_str(&format!(r#"<h1 id="{}">{inline}</h1>"#, xml_escape(target)));
+                    html.push('\n');
+                } else {
+                    html.push_str(&format!("<h1>{inline}</h1>\n"));
+                }
+            }
+            "chapter_link" => {
+                if let Some(target) = b.label.as_deref() {
+                    html.push_str(&format!(r##"<p><a href="#{}">{inline}</a></p>"##, xml_escape(target)));
+                    html.push('\n');
+                } else {
+                    html.push_str(&format!("<p>{inline}</p>\n"));
+                }
+            }
+            "title" | "matter_title" | "essay_title" | "essay_cover_title" => html.push_str(&format!("<h1>{inline}</h1>\n")),
             "essay_heading" => html.push_str(&format!("<p class=\"first\">{inline}</p>\n")),
             "essay_byline" | "essay_cover_details" | "essay_cover_line" => html.push_str(&format!("<p class=\"center\">{inline}</p>\n")),
             "citation" => html.push_str(&format!("<p class=\"citation\">{inline}</p>\n")),
@@ -1008,6 +1030,12 @@ pub fn epub(doc: &ExportDoc) -> Result<Vec<u8>, String> {
     }
     if chapters.is_empty() {
         chapters.push((doc.title.clone(), String::new()));
+    }
+    for (target, chapter_index) in chapter_targets {
+        let href = format!("ch{:03}.xhtml#{target}", chapter_index + 1);
+        for (_, html) in &mut chapters {
+            *html = html.replace(&format!(r##"href="#{target}""##), &format!(r#"href="{href}""#));
+        }
     }
 
     let lang = xml_escape(&doc.lang);
@@ -1202,6 +1230,22 @@ mod tests {
         assert!(zip.contains(r#"<section class="endnotes" epub:type="endnotes">"#));
         assert!(zip.contains(r#"<li id="fn-1" epub:type="endnote">First note."#));
         assert!(zip.contains(r#"href="ch001.xhtml#fnref-1""#));
+    }
+
+    #[test]
+    fn epub_front_matter_chapter_list_links_to_chapter_pages() {
+        let mut doc = doc("footnotes");
+        doc.template = "book".into();
+        doc.blocks = vec![
+            Block { kind: "matter_title".into(), runs: vec![run("Chapters")], label: Some("Chapters".into()), indent: 0, sim: None },
+            Block { kind: "chapter_link".into(), runs: vec![run("The Storm")], label: Some("mw-chapter-1".into()), indent: 0, sim: None },
+            Block { kind: "chapter".into(), runs: vec![run("The Storm")], label: Some("mw-chapter-1".into()), indent: 0, sim: None },
+            Block { kind: "paragraph".into(), runs: vec![run("Rain.")], label: None, indent: 0, sim: None },
+        ];
+        let zip = text(&epub(&doc).unwrap());
+        assert!(zip.contains(r#"<h1>Chapters</h1>"#));
+        assert!(zip.contains(r#"<p><a href="ch002.xhtml#mw-chapter-1">The Storm</a></p>"#));
+        assert!(zip.contains(r#"<h1 id="mw-chapter-1">The Storm</h1>"#));
     }
 
     #[test]

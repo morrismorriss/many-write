@@ -2,7 +2,7 @@
 // plus the neutral block list the core turns into .docx and .epub.
 
 import { blockText, serializeRuns, serializeScript, underlineEdgesOutside, type Block, type Note, type Run } from "./markdown";
-import { contdLines, essayDate, sceneBreakText, type ManuscriptItem, type ProjectMeta } from "./typst";
+import { bookChapters, contdLines, essayDate, sceneBreakText, type ManuscriptItem, type ProjectMeta } from "./typst";
 import { isListType, listNumbers, MAX_INDENT, type Template } from "./templates";
 import { findTitlePages, stackColumns, titlePageParts, type MatterItem } from "./titlepage";
 
@@ -250,6 +250,8 @@ export function toExportDoc(template: Template, meta: ProjectMeta, items: Manusc
   const typed = findTitlePages(items);
   const typedPages = new Set<ManuscriptItem>([...(typed.project ? [typed.project] : []), ...typed.plays.values()]);
   const clean = (b: Block) => (blockText(b).trim() ? b.runs.filter((r) => !r.note) : blankLine);
+  const chapters = bookChapters(items);
+  const chapterLabels = new Map(chapters.map((chapter) => [chapter.id, chapter.label]));
   const typedTitle = (page: MatterItem) => {
     const { middle, bottom } = titlePageParts(page.blocks);
     for (const { block } of middle) blocks.push({ kind: "title_page_middle", runs: clean(block) });
@@ -296,7 +298,7 @@ export function toExportDoc(template: Template, meta: ProjectMeta, items: Manusc
     if (item.kind === "folder") {
       if (item.chapter && template.id === "book") {
         // A chapter made of sections: its title is the chapter heading.
-        blocks.push({ kind: "chapter", runs: [{ text: item.title }] });
+        blocks.push({ kind: "chapter", runs: [{ text: item.title }], label: chapterLabels.get(item.id) });
         newPage = true;
         continue;
       }
@@ -309,7 +311,12 @@ export function toExportDoc(template: Template, meta: ProjectMeta, items: Manusc
     if (item.kind === "matter") {
       // Front and back matter pages start a new page but don't print their titles, like scenes;
       // an essay's Works Cited or Bibliography page keeps its required heading.
-      blocks.push(essay ? { kind: "matter_title", runs: [{ text: item.title }] } : { kind: "matter_title", runs: [], label: item.title });
+      if (item.chapterList && template.id === "book") {
+        blocks.push({ kind: "matter_title", runs: [{ text: item.title }], label: item.title });
+        for (const chapter of chapters) blocks.push({ kind: "chapter_link", runs: [{ text: chapter.title }], label: chapter.label });
+      } else {
+        blocks.push(essay ? { kind: "matter_title", runs: [{ text: item.title }] } : { kind: "matter_title", runs: [], label: item.title });
+      }
       item.blocks.forEach((b, i, all) => {
         if (keptBlank(b, i, all)) blocks.push({ kind: b.type === "paragraph" ? "matter_paragraph" : b.type, runs: blankLine });
         else if (blockText(b).trim() || b.type === "scene_break") blocks.push({ kind: b.type === "paragraph" ? "matter_paragraph" : b.type, runs: exportRuns(b.runs, item) });
@@ -317,7 +324,7 @@ export function toExportDoc(template: Template, meta: ProjectMeta, items: Manusc
       newPage = true;
       continue;
     }
-    if (template.id === "book" && !item.section) blocks.push({ kind: "chapter", runs: [{ text: item.title }] });
+    if (template.id === "book" && !item.section) blocks.push({ kind: "chapter", runs: [{ text: item.title }], label: chapterLabels.get(item.id) });
     // Each scene, poem or page on a new page (not straight after a heading that starts one).
     else if (docNewPage && !item.section && !newPage && blocks.length) blocks.push({ kind: "page_break", runs: [] });
     newPage = false;

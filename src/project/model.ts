@@ -38,6 +38,8 @@ export interface BinderNode {
   matter?: boolean;
   /** Books: a chapter split into sections. Its title prints as the chapter heading and its sections run on. */
   chapter?: boolean;
+  /** A book front-matter page whose contents are generated from the manuscript chapters. */
+  chapterList?: boolean;
   /** An icon the writer picked for this item (a key of BINDER_ICONS); absent means the default for its kind. */
   icon?: string;
   children?: BinderNode[];

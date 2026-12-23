@@ -102,6 +102,23 @@ fn every_template_compiles() {
 }
 
 #[test]
+fn book_front_matter_chapter_links_compile() {
+    let src = r#"
+#import "/mw/book.typ": *
+#show: conf.with(title: "The Book", author: "A Writer")
+#import "/mw/matter.typ": matter-start, matter-el
+#matter-start("Chapters", first: false, centered: false)
+#matter-el("paragraph", none)[#link(<mw-chapter-1>)[#"The Storm"]]
+#doc-start("The Storm", first: false) <mw-chapter-1>
+#el("paragraph", "chapter")[#"Rain."]
+"#;
+    let mut engine = Engine::new();
+    let report = engine.compile(src, &[]);
+    assert!(report.ok, "errors: {:?}", report.errors);
+    assert!(engine.pdf().unwrap().starts_with(b"%PDF"));
+}
+
+#[test]
 fn exports_are_valid_zips() {
     use manywrite_core::export::{docx, epub, ExportDoc};
     let doc: ExportDoc = serde_json::from_value(serde_json::json!({
