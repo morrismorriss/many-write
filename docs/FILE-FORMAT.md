@@ -279,3 +279,28 @@ Deleting the file leaves production mode; your script files are never touched by
   ]
 }
 ```
+
+## Writing templates
+
+A Many Write template is an offline ZIP containing one top-level folder,
+`template.json`, and one or more numbered Markdown files directly inside that
+folder. `order` lists every Markdown filename once, in binder order:
+
+```json
+{
+  "name": "My Template",
+  "type": "document",
+  "version": 1,
+  "order": ["01-opening.md", "02-ending.md"]
+}
+```
+
+`type` is one of the project template ids (`stage-play`, `screenplay`,
+`poem`, `book`, `article`, `essay`, `document` or `zine`). Files may include
+guidance comments such as `<!-- GUIDE: Begin with an image. -->`. Many Write
+shows these comments as read-only notes above the editor, keeps them in the
+Markdown source on save, and leaves them out of the preview, exports and word
+counts. Import converts the ZIP into the normal project folder and binder
+format described above; the original template file is also kept as
+`template.json`. Only `.md` and `.json` files are accepted, and the archive is
+limited to 32 MB compressed and uncompressed.

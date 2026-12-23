@@ -44,6 +44,8 @@ export const fsApi = {
   /** Move a file or whole folder, even to another drive. Into an existing folder, its contents are moved (never overwriting). */
   move: (from: string, to: string) => call<number>("fs.move", { from, to }),
   trash: (path: string, root: string) => call<string>("fs.trash", { path, root }),
+  createProject: (root: string, directories: string[], files: { path: string; content: string }[]) =>
+    call<null>("template.createProject", { root, directories, files }),
 };
 
 export const configApi = {

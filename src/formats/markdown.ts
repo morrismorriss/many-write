@@ -885,6 +885,28 @@ export function serializeDoc(doc: ParsedDoc, mode: FileMode): string {
   return serializeProse(doc);
 }
 
+export interface GuideComments {
+  text: string;
+  guides: string[];
+}
+
+export function extractGuides(text: string): GuideComments {
+  const guides: string[] = [];
+  const body = text.replace(/<!-- GUIDE:[\s\S]*?-->/g, (guide) => {
+    guides.push(guide);
+    return "";
+  });
+  return { text: body.replace(/^(?:[ \t]*\r?\n)+(?=---(?:\r?\n))/, ""), guides };
+}
+
+export function restoreGuides(text: string, guides: string[], frontMatter: string | null): string {
+  if (!guides.length) return text;
+  const prefixLength = frontMatter?.length ?? 0;
+  const prefix = text.slice(0, prefixLength);
+  const body = text.slice(prefixLength).replace(/^\n+/, "");
+  return `${prefix}${prefix && !prefix.endsWith("\n") ? "\n" : ""}${guides.join("\n\n")}\n\n${body}`;
+}
+
 /** Screenplays call directions "action"; plays call them "direction". Same file syntax. */
 export function adaptScriptTypes(doc: ParsedDoc, actionType: ElementType): ParsedDoc {
   if (actionType === "direction") return doc;

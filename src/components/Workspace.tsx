@@ -3,7 +3,7 @@ import type { ProjectStore } from "../project/store";
 import { useStore } from "../lib/useStore";
 import { Binder, NotesPanel } from "./Binder";
 import { Preview, type CompileReport } from "./Preview";
-import { EditorPane } from "../editor/EditorPane";
+import { EditorPane, GuideNotes } from "../editor/EditorPane";
 import { ZineEditor } from "../editor/ZineEditor";
 import type { SearchHighlight } from "../editor/extensions";
 import { exportProject, ProjectSettingsDialog, ThemeMenu } from "./Menus";
@@ -32,6 +32,7 @@ interface Props {
   onNewDocument: () => void;
   onOpenDocument: () => void;
   onImport: () => void;
+  onImportTemplate: () => void;
   onNewWindow: () => void;
   onOpenInWindow: (root: string) => void;
   onDonate: () => void;
@@ -154,6 +155,7 @@ export function Workspace(p: Props) {
               onNewDocument={p.onNewDocument}
               onOpenDocument={p.onOpenDocument}
               onImport={p.onImport}
+              onImportTemplate={p.onImportTemplate}
               onNewWindow={p.onNewWindow}
               onOpenInWindow={p.onOpenInWindow}
               onDonate={p.onDonate}
@@ -214,13 +216,19 @@ export function Workspace(p: Props) {
           </div>
         )}
         {sel?.kind === "doc" && store.docState(sel.id) && !store.missing.has(sel.id) && store.templateFor(sel.id).mode === "zine" ? (
-          <ZineEditor key={sel.id} store={store} docId={sel.id} header={<DocTitle store={store} node={sel} />} />
+          <ZineEditor
+            key={sel.id}
+            store={store}
+            docId={sel.id}
+            header={<><DocTitle store={store} node={sel} /><GuideNotes guides={store.guideNotes(sel.id)} /></>}
+          />
         ) : sel?.kind === "doc" && store.docState(sel.id) && !store.missing.has(sel.id) ? (
           <EditorPane
             key={sel.id}
             store={store}
             docId={sel.id}
             template={store.templateFor(sel.id)}
+            guides={store.guideNotes(sel.id)}
             onCursor={onCursor}
             focusReq={focusReq?.docId === sel.id ? focusReq : null}
             search={highlight}

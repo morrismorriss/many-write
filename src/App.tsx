@@ -5,6 +5,7 @@ import { Workspace } from "./components/Workspace";
 import { ThemeBuilder } from "./components/ThemeBuilder";
 import { appPaths, fsApi, isTauri, openWindow, pickFile, pickFolder, pickSavePath } from "./lib/backend";
 import { ImportDialog } from "./components/ImportDialog";
+import { ImportTemplateDialog } from "./components/ImportTemplateDialog";
 import { DonateDialog, donateOnLaunch } from "./components/Donate";
 import {
   applyTheme,
@@ -30,6 +31,7 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [startNew, setStartNew] = useState(false);
   const [importing, setImporting] = useState<string | null>(null);
+  const [templatePath, setTemplatePath] = useState<string | null>(null);
   const [donating, setDonating] = useState(false);
 
   const themes = [...BUILT_IN_THEMES, ...custom];
@@ -110,6 +112,10 @@ export function App() {
   const importFile = async () => {
     const p = await pickFile("Import a document", ["docx", "fdx", "fountain", "pdf", "rtf", "md", "txt"], await docsDir());
     if (p) setImporting(p);
+  };
+  const importTemplate = async () => {
+    const p = await pickFile("Import a writing template", ["zip"], await docsDir());
+    if (p) setTemplatePath(p);
   };
 
   const closeProject = async () => {
@@ -194,6 +200,7 @@ export function App() {
           onNewDocument={() => void newDocument()}
           onOpenDocument={() => void openDocument()}
           onImport={() => void importFile()}
+          onImportTemplate={() => void importTemplate()}
           onNewWindow={() => void openWindow().catch((e) => store.toast(`Could not open a window: ${(e as Error).message}`, "error"))}
           onOpenInWindow={(r) => void openWindow(r).catch((e) => store.toast(`Could not open a window: ${(e as Error).message}`, "error"))}
           onDonate={() => setDonating(true)}
@@ -202,7 +209,7 @@ export function App() {
         <Welcome key={String(startNew)} onOpen={(r) => {
           setStartNew(false);
           void openProject(r);
-        }} error={error} startNew={startNew} onOpenDocument={() => void openDocument()} onImport={() => void importFile()} projectsFolder={settings.projectsFolder} onProjectsFolder={(f) => {
+        }} error={error} startNew={startNew} onOpenDocument={() => void openDocument()} onImport={() => void importFile()} onImportTemplate={() => void importTemplate()} projectsFolder={settings.projectsFolder} onProjectsFolder={(f) => {
           setSettings({ projectsFolder: f });
           void saveSettingNow({ projectsFolder: f }).catch(() => {});
         }} />
@@ -214,6 +221,17 @@ export function App() {
           onCancel={() => setImporting(null)}
           onDone={(root) => {
             setImporting(null);
+            void openProject(root);
+          }}
+        />
+      )}
+      {templatePath && (
+        <ImportTemplateDialog
+          path={templatePath}
+          projectsFolder={settings.projectsFolder}
+          onCancel={() => setTemplatePath(null)}
+          onDone={(root) => {
+            setTemplatePath(null);
             void openProject(root);
           }}
         />

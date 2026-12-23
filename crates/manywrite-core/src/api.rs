@@ -32,7 +32,11 @@ fn path_arg(args: &Value, key: &str) -> Result<PathBuf, String> {
 impl Core {
     pub fn new(config_dir: PathBuf) -> Self {
         let _ = std::fs::create_dir_all(config_dir.join("themes"));
-        Self { preview: Mutex::new(Engine::new()), export: Mutex::new(Engine::new()), config_dir }
+        Self {
+            preview: Mutex::new(Engine::new()),
+            export: Mutex::new(Engine::new()),
+            config_dir,
+        }
     }
 
     pub fn config_dir(&self) -> &Path {
@@ -44,7 +48,11 @@ impl Core {
     pub fn call(&self, cmd: &str, args: &Value) -> Result<Value, String> {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.dispatch(cmd, args)))
             .unwrap_or_else(|p| {
-                let why = p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+                let why = p
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+                    .unwrap_or_default();
                 Err(format!("Many Write hit an internal error ({cmd}): {why}"))
             })
     }
@@ -52,7 +60,9 @@ impl Core {
     fn dispatch(&self, cmd: &str, args: &Value) -> Result<Value, String> {
         match cmd {
             "app.paths" => {
-                let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
+                let home = std::env::var("HOME")
+                    .or_else(|_| std::env::var("USERPROFILE"))
+                    .unwrap_or_default();
                 let docs = Path::new(&home).join("Documents");
                 Ok(json!({
                     "home": home,
@@ -64,7 +74,8 @@ impl Core {
             "fs.read" => Ok(serde_json::to_value(fs::read(&path_arg(args, "path")?)?).unwrap()),
             "fs.hashes" => {
                 let paths: Vec<String> = arg(args, "paths")?;
-                let hashes: Vec<Option<String>> = paths.iter().map(|p| fs::hash_of(Path::new(p))).collect();
+                let hashes: Vec<Option<String>> =
+                    paths.iter().map(|p| fs::hash_of(Path::new(p))).collect();
                 Ok(json!(hashes))
             }
             "fs.write" => {
@@ -72,34 +83,59 @@ impl Core {
                 let content: String = arg(args, "content")?;
                 let expected: Option<String> = arg(args, "expectedHash")?;
                 let force: Option<bool> = arg(args, "force")?;
-                let hash = fs::write(&path, content.as_bytes(), expected.as_deref(), force.unwrap_or(false))?;
+                let hash = fs::write(
+                    &path,
+                    content.as_bytes(),
+                    expected.as_deref(),
+                    force.unwrap_or(false),
+                )?;
                 Ok(json!({ "hash": hash }))
             }
             "fs.copy" => {
                 let from = path_arg(args, "from")?;
                 let to = path_arg(args, "to")?;
-                let bytes = std::fs::read(&from).map_err(|e| format!("Could not read {}: {e}", from.display()))?;
+                let bytes = std::fs::read(&from)
+                    .map_err(|e| format!("Could not read {}: {e}", from.display()))?;
                 fs::write(&to, &bytes, None, true)?;
-                self.preview.lock().unwrap_or_else(|e| e.into_inner()).clear_files();
+                self.preview
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clear_files();
                 Ok(Value::Null)
             }
             "fs.writeBase64" => {
                 let data: String = arg(args, "data")?;
                 let bytes = base64_decode(&data).ok_or("Invalid file data")?;
                 fs::write(&path_arg(args, "path")?, &bytes, None, true)?;
-                self.preview.lock().unwrap_or_else(|e| e.into_inner()).clear_files();
+                self.preview
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clear_files();
                 Ok(Value::Null)
             }
             "fs.readBase64" => {
                 let path = path_arg(args, "path")?;
-                let bytes = std::fs::read(&path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
                 Ok(json!(base64_encode(&bytes)))
             }
             "fs.exists" => Ok(json!(path_arg(args, "path")?.exists())),
             "fs.walk" => Ok(serde_json::to_value(fs::walk(&path_arg(args, "path")?)?).unwrap()),
             "fs.mkdir" => fs::mkdir(&path_arg(args, "path")?).map(|_| Value::Null),
-            "fs.rename" => fs::rename(&path_arg(args, "from")?, &path_arg(args, "to")?).map(|_| Value::Null),
-            "fs.move" => Ok(json!(fs::move_path(&path_arg(args, "from")?, &path_arg(args, "to")?)?)),
+            "template.createProject" => {
+                let root = path_arg(args, "root")?;
+                let directories: Vec<String> = arg(args, "directories")?;
+                let files: Vec<fs::ProjectFileInput> = arg(args, "files")?;
+                fs::create_project(&root, &directories, &files)?;
+                Ok(Value::Null)
+            }
+            "fs.rename" => {
+                fs::rename(&path_arg(args, "from")?, &path_arg(args, "to")?).map(|_| Value::Null)
+            }
+            "fs.move" => Ok(json!(fs::move_path(
+                &path_arg(args, "from")?,
+                &path_arg(args, "to")?
+            )?)),
             "fs.trash" => {
                 let dest = fs::trash(&path_arg(args, "path")?, &path_arg(args, "root")?)?;
                 Ok(json!(dest))
@@ -117,7 +153,11 @@ impl Core {
             "config.list" => {
                 let dir: String = arg(args, "dir")?;
                 let entries = fs::walk(&self.config_path(&dir)?)?;
-                Ok(json!(entries.into_iter().filter(|e| !e.is_dir).map(|e| e.path).collect::<Vec<_>>()))
+                Ok(json!(entries
+                    .into_iter()
+                    .filter(|e| !e.is_dir)
+                    .map(|e| e.path)
+                    .collect::<Vec<_>>()))
             }
             "config.delete" => {
                 let name: String = arg(args, "name")?;
@@ -137,32 +177,50 @@ impl Core {
                 let family: String = arg(args, "family")?;
                 let bold: bool = arg::<Option<bool>>(args, "bold")?.unwrap_or(false);
                 let italic: bool = arg::<Option<bool>>(args, "italic")?.unwrap_or(false);
-                let data = crate::engine::font_data(&family, bold, italic).ok_or_else(|| format!("No bundled font {family}"))?;
+                let data = crate::engine::font_data(&family, bold, italic)
+                    .ok_or_else(|| format!("No bundled font {family}"))?;
                 Ok(json!(base64_encode(&data)))
             }
             "typst.page" => {
                 let index: usize = arg(args, "index")?;
-                let svg = self.preview.lock().unwrap_or_else(|e| e.into_inner()).page_svg(index);
+                let svg = self
+                    .preview
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .page_svg(index);
                 Ok(json!({ "svg": svg }))
             }
             "typst.pageText" => {
                 let index: usize = arg(args, "index")?;
-                Ok(json!(self.preview.lock().unwrap_or_else(|e| e.into_inner()).page_text(index)))
+                Ok(json!(self
+                    .preview
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .page_text(index)))
             }
             "import.docx" => {
                 let path = path_arg(args, "path")?;
-                let bytes = std::fs::read(&path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
                 Ok(serde_json::to_value(import::docx(&bytes)?).unwrap())
             }
             "import.pdf" => {
                 let path = path_arg(args, "path")?;
-                let bytes = std::fs::read(&path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
                 Ok(serde_json::to_value(import::pdf(bytes)?).unwrap())
             }
             "import.rtf" => {
                 let path = path_arg(args, "path")?;
-                let bytes = std::fs::read(&path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
                 Ok(serde_json::to_value(import::rtf(&String::from_utf8_lossy(&bytes))).unwrap())
+            }
+            "import.template" => {
+                let path = path_arg(args, "path")?;
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+                Ok(serde_json::to_value(import::template_zip(&bytes)?).unwrap())
             }
             "zotero.search" => {
                 let query: String = arg(args, "query")?;
@@ -179,7 +237,11 @@ impl Core {
                 engine.clear_files();
                 let report = engine.compile(&source, &elements);
                 if !report.ok {
-                    let msg = report.errors.first().map(|e| e.message.clone()).unwrap_or_default();
+                    let msg = report
+                        .errors
+                        .first()
+                        .map(|e| e.message.clone())
+                        .unwrap_or_default();
                     return Err(format!("The document could not be typeset: {msg}"));
                 }
                 // Optional: only these pages (counted from 1, as in the preview).
@@ -208,7 +270,7 @@ impl Core {
 
     /// Resolve a name inside the config folder, refusing anything that escapes it.
     fn config_path(&self, name: &str) -> Result<PathBuf, String> {
-        if name.split(['/', '\\']).any(|seg| seg == ".." ) || Path::new(name).is_absolute() {
+        if name.split(['/', '\\']).any(|seg| seg == "..") || Path::new(name).is_absolute() {
             return Err("Invalid config path".into());
         }
         Ok(self.config_dir.join(name))
@@ -220,7 +282,9 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 pub fn base64_encode(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
-        let n = (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
+        let n = (chunk[0] as u32) << 16
+            | (*chunk.get(1).unwrap_or(&0) as u32) << 8
+            | *chunk.get(2).unwrap_or(&0) as u32;
         for i in 0..4 {
             if i <= chunk.len() {
                 out.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char);
@@ -233,7 +297,10 @@ pub fn base64_encode(data: &[u8]) -> String {
 }
 
 pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
-    let s = s.split_once(',').map_or(s, |(head, rest)| if head.contains("base64") { rest } else { s });
+    let s = s.split_once(',').map_or(
+        s,
+        |(head, rest)| if head.contains("base64") { rest } else { s },
+    );
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
     let (mut buf, mut bits) = (0u32, 0u32);
     for c in s.bytes() {
@@ -262,7 +329,10 @@ mod tests {
     #[test]
     fn base64_round_trip() {
         for data in [&b""[..], b"a", b"ab", b"abc", b"hello world\x00\xff"] {
-            assert_eq!(super::base64_decode(&super::base64_encode(data)).unwrap(), data);
+            assert_eq!(
+                super::base64_decode(&super::base64_encode(data)).unwrap(),
+                data
+            );
         }
         assert_eq!(super::base64_encode(b"Man"), "TWFu");
     }

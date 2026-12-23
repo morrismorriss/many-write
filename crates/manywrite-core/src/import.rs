@@ -3,6 +3,7 @@
 //! The originals are only ever read, never changed.
 
 use serde::Serialize;
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -40,7 +41,12 @@ fn push_text(runs: &mut Vec<Span>, text: &str, bold: bool, italic: bool, underli
             return;
         }
     }
-    runs.push(Span { text: text.to_string(), bold, italic, underline });
+    runs.push(Span {
+        text: text.to_string(),
+        bold,
+        italic,
+        underline,
+    });
 }
 
 // ---------------------------------------------------------------- zip
@@ -52,8 +58,14 @@ const MAX_ENTRY: usize = 64 * 1024 * 1024;
 /// Every offset is bounds-checked, so a damaged or hostile file is an error, never a crash.
 pub fn unzip_entry(zip: &[u8], name: &str) -> Result<Vec<u8>, String> {
     let bad = || "The file is damaged or not a zip (.docx) file.".to_string();
-    let le16 = |o: usize| zip.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
-    let le32 = |o: usize| zip.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    let le16 = |o: usize| {
+        zip.get(o..o + 2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
+    };
+    let le32 = |o: usize| {
+        zip.get(o..o + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    };
     // End of central directory: scan back from the end.
     let eocd = (0..zip.len().saturating_sub(21))
         .rev()
@@ -62,9 +74,13 @@ pub fn unzip_entry(zip: &[u8], name: &str) -> Result<Vec<u8>, String> {
     let count = le16(eocd + 10).ok_or_else(bad)?;
     let mut p = le32(eocd + 16).ok_or_else(bad)?;
     for _ in 0..count {
-        if !zip.get(p..).is_some_and(|z| z.starts_with(&[0x50, 0x4b, 0x01, 0x02])) {
+        if !zip
+            .get(p..)
+            .is_some_and(|z| z.starts_with(&[0x50, 0x4b, 0x01, 0x02]))
+        {
             break;
         }
+
         let method = le16(p + 10).ok_or_else(bad)?;
         let csize = le32(p + 20).ok_or_else(bad)?;
         let nlen = le16(p + 28).ok_or_else(bad)?;
@@ -79,16 +95,189 @@ pub fn unzip_entry(zip: &[u8], name: &str) -> Result<Vec<u8>, String> {
         let lnlen = le16(local + 26).ok_or_else(bad)?;
         let lelen = le16(local + 28).ok_or_else(bad)?;
         let start = local + 30 + lnlen + lelen;
-        let data = zip.get(start..start.saturating_add(csize)).ok_or_else(bad)?;
+        let data = zip
+            .get(start..start.saturating_add(csize))
+            .ok_or_else(bad)?;
         return match method {
             0 if data.len() <= MAX_ENTRY => Ok(data.to_vec()),
-            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(data, MAX_ENTRY)
-                .map_err(|_| format!("{name} could not be decompressed (damaged, or larger than 64 MB).")),
+            8 => {
+                miniz_oxide::inflate::decompress_to_vec_with_limit(data, MAX_ENTRY).map_err(|_| {
+                    format!("{name} could not be decompressed (damaged, or larger than 64 MB).")
+                })
+            }
             0 => Err(format!("{name} is larger than 64 MB.")),
             m => Err(format!("Unsupported compression method {m} in {name}")),
         };
     }
     Err(format!("{name} not found in the file"))
+}
+
+/// The largest supported template archive after decompression.
+const MAX_TEMPLATE_SIZE: usize = 32 * 1024 * 1024;
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateZipFile {
+    pub path: String,
+    pub content: String,
+}
+
+/// Read a flat, single-folder template archive without writing any archive path
+/// to disk. This keeps extraction traversal impossible on every platform.
+pub fn template_zip(zip: &[u8]) -> Result<Vec<TemplateZipFile>, String> {
+    let broken = || "This template is damaged or is not a supported ZIP file.".to_string();
+    let u16_at = |o: usize| {
+        zip.get(o..o.checked_add(2)?)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
+    };
+    let u32_at = |o: usize| {
+        zip.get(o..o.checked_add(4)?)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    };
+    if zip.len() > MAX_TEMPLATE_SIZE {
+        return Err(
+            "The template ZIP is larger than the 32 MB compressed-size limit.".into(),
+        );
+    }
+    let eocd = (0..=zip.len().saturating_sub(22))
+        .rev()
+        .take(65_536)
+        .find(|&i| zip.get(i..i + 4) == Some(&[0x50, 0x4b, 0x05, 0x06]))
+        .ok_or_else(broken)?;
+    let entries = u16_at(eocd + 10).ok_or_else(broken)?;
+    let central_size = u32_at(eocd + 12).ok_or_else(broken)?;
+    let central_start = u32_at(eocd + 16).ok_or_else(broken)?;
+    let comment_len = u16_at(eocd + 20).ok_or_else(broken)?;
+    if entries == u16::MAX as usize
+        || central_size == u32::MAX as usize
+        || central_start == u32::MAX as usize
+        || eocd
+            .checked_add(22 + comment_len)
+            .is_none_or(|end| end > zip.len())
+        || central_start
+            .checked_add(central_size)
+            .is_none_or(|end| end > eocd)
+        || entries > 1024
+    {
+        return Err("This template uses an unsupported or invalid ZIP directory.".into());
+    }
+
+    let mut pos = central_start;
+    let mut root: Option<String> = None;
+    let mut seen = HashSet::new();
+    let mut total = 0usize;
+    let mut files = Vec::new();
+    for _ in 0..entries {
+        if zip.get(pos..pos + 4) != Some(&[0x50, 0x4b, 0x01, 0x02]) {
+            return Err(broken());
+        }
+        let flags = u16_at(pos + 8).ok_or_else(broken)?;
+        let method = u16_at(pos + 10).ok_or_else(broken)?;
+        let compressed = u32_at(pos + 20).ok_or_else(broken)?;
+        let uncompressed = u32_at(pos + 24).ok_or_else(broken)?;
+        let name_len = u16_at(pos + 28).ok_or_else(broken)?;
+        let extra_len = u16_at(pos + 30).ok_or_else(broken)?;
+        let comment_len = u16_at(pos + 32).ok_or_else(broken)?;
+        let local = u32_at(pos + 42).ok_or_else(broken)?;
+        let name_start = pos.checked_add(46).ok_or_else(broken)?;
+        let name_end = name_start.checked_add(name_len).ok_or_else(broken)?;
+        let next = name_end
+            .checked_add(extra_len)
+            .and_then(|n| n.checked_add(comment_len))
+            .ok_or_else(broken)?;
+        let name = std::str::from_utf8(zip.get(name_start..name_end).ok_or_else(broken)?)
+            .map_err(|_| "The template has a non-UTF-8 file name.".to_string())?;
+        pos = next;
+        let is_dir = name.ends_with('/');
+        let path = name.replace('\\', "/");
+        let trimmed = path.strip_suffix('/').unwrap_or(&path);
+        let parts: Vec<_> = trimmed.split('/').collect();
+        if path.starts_with('/')
+            || path.starts_with("//")
+            || parts.iter().any(|part| {
+                part.is_empty()
+                    || *part == "."
+                    || *part == ".."
+                    || part.contains(':')
+                    || part.contains('\0')
+            })
+            || parts.is_empty()
+            || (parts.len() < 2 && !is_dir)
+        {
+            return Err(format!("The template contains an unsafe ZIP path: {name}"));
+        }
+        match &root {
+            Some(expected) if expected != parts[0] => {
+                return Err(
+                    "A template ZIP must contain exactly one top-level folder.".into()
+                )
+            }
+            None => root = Some(parts[0].to_string()),
+            _ => {}
+        }
+        if !seen.insert(path.to_lowercase()) {
+            return Err(format!("The template contains duplicate paths: {name}"));
+        }
+        if is_dir {
+            continue;
+        }
+        let lower = trimmed.to_lowercase();
+        if !lower.ends_with(".md") && !lower.ends_with(".json") {
+            return Err(format!("The template contains an unsupported file: {name}. Only .md and .json files are allowed."));
+        }
+        if parts.len() != 2 {
+            return Err(format!(
+                "Template files must be directly inside the top-level folder: {name}"
+            ));
+        }
+        if flags & 1 != 0 {
+            return Err(format!("The template file {name} is encrypted."));
+        }
+        total = total.checked_add(uncompressed).ok_or_else(broken)?;
+        if total > MAX_TEMPLATE_SIZE {
+            return Err(
+                "The template expands beyond the 32 MB uncompressed-size limit.".into(),
+            );
+        }
+        let local = local;
+        if zip.get(local..local + 4) != Some(&[0x50, 0x4b, 0x03, 0x04]) {
+            return Err(broken());
+        }
+        let local_name_len = u16_at(local + 26).ok_or_else(broken)?;
+        let local_extra_len = u16_at(local + 28).ok_or_else(broken)?;
+        let data_start = local
+            .checked_add(30 + local_name_len + local_extra_len)
+            .ok_or_else(broken)?;
+        let data_end = data_start.checked_add(compressed).ok_or_else(broken)?;
+        if zip.get(local + 30..local + 30 + local_name_len) != Some(name.as_bytes()) {
+            return Err(broken());
+        }
+        let data = zip.get(data_start..data_end).ok_or_else(broken)?;
+        let bytes = match method {
+            0 if compressed == uncompressed => data.to_vec(),
+            8 => {
+                miniz_oxide::inflate::decompress_to_vec_with_limit(data, MAX_TEMPLATE_SIZE)
+                    .map_err(|_| {
+                        format!("{name} is damaged or exceeds the template size limit.")
+                    })?
+            }
+            0 => return Err(format!("{name} has inconsistent stored sizes.")),
+            _ => return Err(format!("{name} uses unsupported ZIP compression.")),
+        };
+        if bytes.len() != uncompressed {
+            return Err(format!("{name} has an invalid uncompressed size."));
+        }
+        let content = String::from_utf8(bytes)
+            .map_err(|_| format!("{name} is not valid UTF-8 text."))?;
+        files.push(TemplateZipFile {
+            path: trimmed.to_string(),
+            content,
+        });
+    }
+    if pos > central_start + central_size || root.is_none() || files.is_empty() {
+        return Err(broken());
+    }
+    Ok(files)
 }
 
 // --------------------------------------------------------------- Word
@@ -99,7 +288,8 @@ const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 pub fn docx(bytes: &[u8]) -> Result<Vec<Para>, String> {
     let xml = unzip_entry(bytes, "word/document.xml")?;
     let xml = String::from_utf8_lossy(&xml);
-    let doc = roxmltree::Document::parse(&xml).map_err(|e| format!("The Word file could not be read: {e}"))?;
+    let doc = roxmltree::Document::parse(&xml)
+        .map_err(|e| format!("The Word file could not be read: {e}"))?;
     // Map style ids to names, so "Heading1" and custom styles like "Character" are recognisable.
     let names = unzip_entry(bytes, "word/styles.xml")
         .ok()
@@ -111,14 +301,20 @@ pub fn docx(bytes: &[u8]) -> Result<Vec<Para>, String> {
                     .filter(|n| n.has_tag_name((W, "style")))
                     .filter_map(|n| {
                         let id = n.attribute((W, "styleId"))?.to_string();
-                        let name = n.children().find(|c| c.has_tag_name((W, "name")))?.attribute((W, "val"))?.to_string();
+                        let name = n
+                            .children()
+                            .find(|c| c.has_tag_name((W, "name")))?
+                            .attribute((W, "val"))?
+                            .to_string();
                         Some((id, name))
                     })
                     .collect::<std::collections::HashMap<_, _>>(),
             )
         })
         .unwrap_or_default();
-    let on = |n: Option<roxmltree::Node>| n.is_some_and(|n| !matches!(n.attribute((W, "val")), Some("0" | "false" | "none")));
+    let on = |n: Option<roxmltree::Node>| {
+        n.is_some_and(|n| !matches!(n.attribute((W, "val")), Some("0" | "false" | "none")))
+    };
     let mut out = Vec::new();
     for p in doc.descendants().filter(|n| n.has_tag_name((W, "p"))) {
         let style_id = p
@@ -127,11 +323,15 @@ pub fn docx(bytes: &[u8]) -> Result<Vec<Para>, String> {
             .and_then(|ppr| ppr.children().find(|c| c.has_tag_name((W, "pStyle"))))
             .and_then(|s| s.attribute((W, "val")))
             .unwrap_or("");
-        let style = names.get(style_id).cloned().unwrap_or_else(|| style_id.to_string());
+        let style = names
+            .get(style_id)
+            .cloned()
+            .unwrap_or_else(|| style_id.to_string());
         let mut runs = Vec::new();
         for r in p.descendants().filter(|n| n.has_tag_name((W, "r"))) {
             let rpr = r.children().find(|c| c.has_tag_name((W, "rPr")));
-            let flag = |tag: &str| on(rpr.and_then(|x| x.children().find(|c| c.has_tag_name((W, tag)))));
+            let flag =
+                |tag: &str| on(rpr.and_then(|x| x.children().find(|c| c.has_tag_name((W, tag)))));
             let (b, i, u) = (flag("b"), flag("i"), flag("u"));
             for c in r.children() {
                 if c.has_tag_name((W, "t")) {
@@ -170,9 +370,22 @@ struct Glyphs {
 impl<'a> hayro_interpret::Device<'a> for Glyphs {
     fn set_soft_mask(&mut self, _: Option<hayro_interpret::SoftMask<'a>>) {}
     fn set_blend_mode(&mut self, _: hayro_interpret::BlendMode) {}
-    fn draw_path(&mut self, _: &kurbo::BezPath, _: kurbo::Affine, _: &hayro_interpret::Paint<'a>, _: &hayro_interpret::PathDrawMode) {}
+    fn draw_path(
+        &mut self,
+        _: &kurbo::BezPath,
+        _: kurbo::Affine,
+        _: &hayro_interpret::Paint<'a>,
+        _: &hayro_interpret::PathDrawMode,
+    ) {
+    }
     fn push_clip_path(&mut self, _: &hayro_interpret::ClipPath) {}
-    fn push_transparency_group(&mut self, _: f32, _: Option<hayro_interpret::SoftMask<'a>>, _: hayro_interpret::BlendMode) {}
+    fn push_transparency_group(
+        &mut self,
+        _: f32,
+        _: Option<hayro_interpret::SoftMask<'a>>,
+        _: hayro_interpret::BlendMode,
+    ) {
+    }
     fn draw_glyph(
         &mut self,
         glyph: &hayro_interpret::font::Glyph<'a>,
@@ -189,14 +402,18 @@ impl<'a> hayro_interpret::Device<'a> for Glyphs {
         let t = transform * glyph_transform;
         let origin = t * kurbo::Point::ORIGIN;
         // Font size: the text transform's vertical scale.
-        let size = (transform * kurbo::Point::new(0.0, 1.0) - transform * kurbo::Point::ORIGIN).hypot() as f32;
+        let size = (transform * kurbo::Point::new(0.0, 1.0) - transform * kurbo::Point::ORIGIN)
+            .hypot() as f32;
         // Where this glyph ends, from its advance width in glyph units.
         let adv_units = match glyph {
             hayro_interpret::font::Glyph::Outline(g) => g.advance_width().map(|a| a as f64),
             _ => None,
         };
-        let end = adv_units.map(|a| (t * kurbo::Point::new(a, 0.0)).x as f32).unwrap_or(origin.x as f32 + size * 0.5);
-        self.out.push((origin.x as f32, origin.y as f32, size, end, text));
+        let end = adv_units
+            .map(|a| (t * kurbo::Point::new(a, 0.0)).x as f32)
+            .unwrap_or(origin.x as f32 + size * 0.5);
+        self.out
+            .push((origin.x as f32, origin.y as f32, size, end, text));
     }
     fn draw_image(&mut self, _: hayro_interpret::Image<'a, '_>, _: kurbo::Affine) {}
     fn pop_clip_path(&mut self) {}
@@ -215,7 +432,8 @@ fn order_glyphs(glyphs: &mut [Glyph]) {
 /// The text of a PDF as positioned lines, in reading order.
 pub fn pdf(bytes: Vec<u8>) -> Result<Vec<PdfLine>, String> {
     use hayro_interpret::{Context, InterpreterCache, InterpreterSettings, TransformExt};
-    let pdf = hayro_syntax::Pdf::new(bytes).map_err(|e| format!("The PDF could not be read: {e:?}"))?;
+    let pdf =
+        hayro_syntax::Pdf::new(bytes).map_err(|e| format!("The PDF could not be read: {e:?}"))?;
     let cache = InterpreterCache::new();
     let mut lines = Vec::new();
     for (pi, page) in pdf.pages().iter().enumerate() {
@@ -253,7 +471,15 @@ pub fn pdf(bytes: Vec<u8>) -> Result<Vec<PdfLine>, String> {
             }
             let text = text.trim_end().to_string();
             if !text.trim().is_empty() {
-                lines.push(PdfLine { page: pi + 1, x: cur[0].0, y: cur[0].1, size, text, page_width: w, page_height: h });
+                lines.push(PdfLine {
+                    page: pi + 1,
+                    x: cur[0].0,
+                    y: cur[0].1,
+                    size,
+                    text,
+                    page_width: w,
+                    page_height: h,
+                });
             }
             cur.clear();
         };
@@ -284,19 +510,51 @@ pub fn rtf(src: &str) -> Vec<Para> {
         uc: usize,
     }
     const SKIP: &[&str] = &[
-        "fonttbl", "colortbl", "stylesheet", "info", "pict", "header", "footer", "headerl", "headerr", "footerl", "footerr",
-        "listtable", "listoverridetable", "generator", "rsidtbl", "xmlnstbl", "themedata", "colorschememapping",
-        "latentstyles", "datastore", "fldinst", "expandedcolortbl", "filetbl", "revtbl", "object", "nonshppict",
+        "fonttbl",
+        "colortbl",
+        "stylesheet",
+        "info",
+        "pict",
+        "header",
+        "footer",
+        "headerl",
+        "headerr",
+        "footerl",
+        "footerr",
+        "listtable",
+        "listoverridetable",
+        "generator",
+        "rsidtbl",
+        "xmlnstbl",
+        "themedata",
+        "colorschememapping",
+        "latentstyles",
+        "datastore",
+        "fldinst",
+        "expandedcolortbl",
+        "filetbl",
+        "revtbl",
+        "object",
+        "nonshppict",
     ];
     let bytes = src.as_bytes();
     let mut stack: Vec<St> = Vec::new();
-    let mut st = St { b: false, i: false, u: false, skip: false, uc: 1 };
+    let mut st = St {
+        b: false,
+        i: false,
+        u: false,
+        skip: false,
+        uc: 1,
+    };
     let mut paras: Vec<Para> = Vec::new();
     let mut runs: Vec<Span> = Vec::new();
     let mut pending_skip = 0usize; // characters to skip after \u
     let mut i = 0;
     let end_para = |runs: &mut Vec<Span>, paras: &mut Vec<Para>| {
-        paras.push(Para { style: String::new(), runs: std::mem::take(runs) });
+        paras.push(Para {
+            style: String::new(),
+            runs: std::mem::take(runs),
+        });
     };
     while i < bytes.len() {
         let c = bytes[i];
@@ -388,7 +646,9 @@ pub fn rtf(src: &str) -> Vec<Para> {
                 }
                 match n {
                     b'\'' => {
-                        let hex = src.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok());
+                        let hex = src
+                            .get(i + 1..i + 3)
+                            .and_then(|h| u8::from_str_radix(h, 16).ok());
                         i += 3;
                         if pending_skip > 0 {
                             pending_skip -= 1;
@@ -451,7 +711,9 @@ pub fn rtf(src: &str) -> Vec<Para> {
 
 fn cp1252(b: u8) -> char {
     const HIGH: [char; 32] = [
-        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž',
+        '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}',
+        'ž', 'Ÿ',
     ];
     if (0x80..0xa0).contains(&b) {
         HIGH[(b - 0x80) as usize]
@@ -475,7 +737,11 @@ mod tests {
         order_glyphs(&mut glyphs);
         assert_eq!(glyphs.len(), 3);
         // Finite glyphs are ordered left to right.
-        let xs: Vec<f32> = glyphs.iter().map(|g| g.0).filter(|x| x.is_finite()).collect();
+        let xs: Vec<f32> = glyphs
+            .iter()
+            .map(|g| g.0)
+            .filter(|x| x.is_finite())
+            .collect();
         assert_eq!(xs, vec![5.0, 5.0]);
     }
 
@@ -522,7 +788,11 @@ mod tests {
         assert!(all[0].x > 500.0 && all[0].y < all[1].y, "{all:?}");
         let lines = &all[1..];
         let texts: Vec<_> = lines.iter().map(|l| l.text.as_str()).collect();
-        assert_eq!(texts, ["INT. HOUSE - DAY", "ANNA", "Hello there."], "{lines:?}");
+        assert_eq!(
+            texts,
+            ["INT. HOUSE - DAY", "ANNA", "Hello there."],
+            "{lines:?}"
+        );
         // The cue sits about 2.2in right of the action margin, dialogue about 1in.
         assert!((lines[1].x - lines[0].x - 158.4).abs() < 3.0, "{lines:?}");
         assert!((lines[2].x - lines[0].x - 72.0).abs() < 3.0, "{lines:?}");
@@ -544,6 +814,39 @@ mod tests {
             }
         }
         assert!(unzip_entry(b"not a zip", "x").is_err());
+    }
+
+    #[test]
+    fn template_zip_reads_only_safe_flat_text_files() {
+        let archive = crate::export::zip_store(&[
+            ("Novel/template.json", br#"{"name":"Novel"}"#.to_vec()),
+            ("Novel/02-second.md", b"Second".to_vec()),
+            ("Novel/01-first.md", b"First".to_vec()),
+        ]);
+        let files = template_zip(&archive).unwrap();
+        assert_eq!(
+            files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+            [
+                "Novel/template.json",
+                "Novel/02-second.md",
+                "Novel/01-first.md"
+            ]
+        );
+        assert_eq!(files[1].content, "Second");
+    }
+
+    #[test]
+    fn template_zip_rejects_traversal_unsupported_files_and_broken_archives() {
+        for name in [
+            "Novel/../outside.md",
+            "Novel/..\\outside.md",
+            "/Novel/01.md",
+            "Novel/image.png",
+        ] {
+            let archive = crate::export::zip_store(&[(name, b"bad".to_vec())]);
+            assert!(template_zip(&archive).is_err(), "{name}");
+        }
+        assert!(template_zip(b"not a zip").is_err());
     }
 
     #[test]
@@ -580,6 +883,9 @@ mod tests {
         z.extend_from_slice(&cd_size.to_le_bytes());
         z.extend_from_slice(&cd.to_le_bytes());
         z.extend_from_slice(&0u16.to_le_bytes());
-        assert!(unzip_entry(&z, "word/document.xml").is_err(), "a 300 MB entry must be refused");
+        assert!(
+            unzip_entry(&z, "word/document.xml").is_err(),
+            "a 300 MB entry must be refused"
+        );
     }
 }

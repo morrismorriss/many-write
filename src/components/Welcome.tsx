@@ -12,6 +12,7 @@ interface Props {
   startNew?: boolean;
   onOpenDocument: () => void;
   onImport: () => void;
+  onImportTemplate: () => void;
   /** The folder chosen for new projects (unset: Documents/Many Write). */
   projectsFolder?: string;
   onProjectsFolder: (folder: string) => void;
@@ -19,7 +20,7 @@ interface Props {
 
 const baseName = (p: string) => normalize(p).split("/").pop() || p;
 
-export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport, projectsFolder, onProjectsFolder }: Props) {
+export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport, onImportTemplate, projectsFolder, onProjectsFolder }: Props) {
   const [recent, setRecent] = useState<RecentProject[]>([]);
   const [creating, setCreating] = useState(!!startNew);
   const [template, setTemplate] = useState<TemplateId>("stage-play");
@@ -150,6 +151,9 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport, pro
               </button>
               <button className="btn" onClick={onImport} data-testid="import">
                 Import…
+              </button>
+              <button className="btn" onClick={onImportTemplate} data-testid="import-template">
+                New from template…
               </button>
             </div>
             <div className="projects-folder" data-testid="projects-folder">

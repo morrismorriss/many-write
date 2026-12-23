@@ -48,6 +48,7 @@ interface FileMenuProps {
   onNewDocument: () => void;
   onOpenDocument: () => void;
   onImport: () => void;
+  onImportTemplate: () => void;
   onOpenFolder: () => void;
   onOpen: (root: string) => void;
   onClose: () => void;
@@ -95,6 +96,10 @@ export function FileMenu(p: FileMenuProps) {
           <button className="menu-item two-line" onClick={run(p.onImport)} data-testid="file-import">
             <span>Import…</span>
             <small>Word, Final Draft, Fountain, PDF, RTF</small>
+          </button>
+          <button className="menu-item two-line" onClick={run(p.onImportTemplate)} data-testid="file-import-template">
+            <span>New from template…</span>
+            <small>Import a .zip template</small>
           </button>
           <button className="menu-item two-line" onClick={run(p.onNewWindow)} data-testid="file-new-window">
             <span>New window</span>

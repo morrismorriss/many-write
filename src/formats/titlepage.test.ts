@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { parseDoc, plainBlock, serializeDoc, type Block, type Run } from "./markdown";
+import { extractGuides, parseDoc, plainBlock, serializeDoc, type Block, type Run } from "./markdown";
 import { columnsOf, findTitlePages, stackColumns, titlePageParts, titlePageStarter } from "./titlepage";
 import { generateTypst, type ManuscriptItem, type ProjectMeta } from "./typst";
-import { fountainTitlePage, toExportDoc, toFdx, toFountain } from "./exporters";
+import { fountainTitlePage, toExportDoc, toFdx, toFountain, wordCount } from "./exporters";
 import { TEMPLATES } from "./templates";
 
 const b = (type: string, text: string): Block => plainBlock(type as Block["type"], text);
@@ -11,6 +11,19 @@ const page = (id: string, blocks: Block[]): ManuscriptItem => ({ kind: "matter",
 const scene: ManuscriptItem = { kind: "doc", id: "s", title: "S", blocks: [b("character", "ANNA"), b("dialogue", "Hi.")] };
 
 describe("typed title pages", () => {
+  it("keeps template guidance out of the preview/export document and word count", () => {
+    const extracted = extractGuides("<!-- GUIDE: Ignore this note. -->\n\nA real sentence.\n");
+    const parsed = parseDoc(extracted.text, "prose");
+    const item: ManuscriptItem = { kind: "doc", id: "d", title: "Draft", blocks: parsed.blocks };
+    const preview = generateTypst(TEMPLATES.document, { ...meta, titlePage: false }, [item]);
+    const exported = toExportDoc(TEMPLATES.document, { ...meta, titlePage: false }, [item], "x");
+    const content = exported.blocks.flatMap((block) => block.runs.map((run) => run.text)).join(" ");
+    expect(preview.source).not.toContain("Ignore this note");
+    expect(content).toContain("A real sentence.");
+    expect(content).not.toContain("Ignore this note");
+    expect(wordCount(parsed.blocks)).toBe(3);
+  });
+
   it("starts as the automatic page, written out", () => {
     const blocks = parseDoc(titlePageStarter(meta), "prose", false, true).blocks;
     const { middle, bottom } = titlePageParts(blocks);

@@ -6,7 +6,8 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// FNV-1a 64-bit, hex encoded. Stable across platforms and versions.
 pub fn content_hash(bytes: &[u8]) -> String {
@@ -30,11 +31,17 @@ pub fn read(path: &Path) -> Result<ReadResult, String> {
     match fs::read(path) {
         Ok(bytes) => {
             let hash = content_hash(&bytes);
-            Ok(ReadResult { exists: true, content: String::from_utf8_lossy(&bytes).into_owned(), hash: Some(hash) })
+            Ok(ReadResult {
+                exists: true,
+                content: String::from_utf8_lossy(&bytes).into_owned(),
+                hash: Some(hash),
+            })
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            Ok(ReadResult { exists: false, content: String::new(), hash: None })
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ReadResult {
+            exists: false,
+            content: String::new(),
+            hash: None,
+        }),
         Err(e) => Err(format!("Could not read {}: {e}", path.display())),
     }
 }
@@ -51,7 +58,12 @@ pub const CONFLICT: &str = "CONFLICT";
 /// `expected`: the hash the caller believes is on disk (`None` = the caller
 /// believes the file does not exist). Unless `force` is set, a mismatch is a
 /// conflict and nothing is written.
-pub fn write(path: &Path, content: &[u8], expected: Option<&str>, force: bool) -> Result<String, String> {
+pub fn write(
+    path: &Path,
+    content: &[u8],
+    expected: Option<&str>,
+    force: bool,
+) -> Result<String, String> {
     if !force {
         let current = hash_of(path);
         if current.as_deref() != expected {
@@ -62,13 +74,16 @@ pub fn write(path: &Path, content: &[u8], expected: Option<&str>, force: bool) -
         }
     }
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
     }
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let tmp = path.with_file_name(format!(".{name}.mw-tmp"));
     {
-        let mut f = fs::File::create(&tmp).map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
-        f.write_all(content).map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
+        let mut f = fs::File::create(&tmp)
+            .map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
+        f.write_all(content)
+            .map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
         f.sync_all().ok();
     }
     fs::rename(&tmp, path).map_err(|e| {
@@ -98,7 +113,11 @@ pub fn walk(root: &Path) -> Result<Vec<Entry>, String> {
                 continue;
             }
             let p = e.path();
-            let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+            let rel = p
+                .strip_prefix(root)
+                .unwrap_or(&p)
+                .to_string_lossy()
+                .replace('\\', "/");
             let is_dir = e.file_type()?.is_dir();
             out.push(Entry { path: rel, is_dir });
             if is_dir {
@@ -115,6 +134,102 @@ pub fn walk(root: &Path) -> Result<Vec<Entry>, String> {
 
 pub fn mkdir(path: &Path) -> Result<(), String> {
     fs::create_dir_all(path).map_err(|e| format!("Could not create {}: {e}", path.display()))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFileInput {
+    pub path: String,
+    pub content: String,
+}
+
+/// Create a new project folder without ever replacing an existing path.
+pub fn create_project(
+    root: &Path,
+    directories: &[String],
+    files: &[ProjectFileInput],
+) -> Result<(), String> {
+    let safe_parts = |rel: &str| -> Result<Vec<String>, String> {
+        let parts: Vec<_> = rel.split('/').map(str::to_owned).collect();
+        if rel.is_empty()
+            || rel.starts_with('/')
+            || rel.contains('\\')
+            || parts.iter().any(|part| {
+                part.is_empty()
+                    || part == "."
+                    || part == ".."
+                    || part.contains(':')
+                    || part.contains('\0')
+            })
+        {
+            return Err(format!("Invalid project path: {rel}"));
+        }
+        Ok(parts)
+    };
+    let mut names = HashSet::new();
+    for dir in directories {
+        safe_parts(dir)?;
+        if !names.insert(dir.to_lowercase()) {
+            return Err(format!("Duplicate project path: {dir}"));
+        }
+    }
+    for file in files {
+        let parts = safe_parts(&file.path)?;
+        if !matches!(
+            parts
+                .last()
+                .unwrap()
+                .rsplit('.')
+                .next()
+                .unwrap_or("")
+                .to_lowercase()
+                .as_str(),
+            "md" | "json"
+        ) {
+            return Err(format!("Unsupported project file: {}", file.path));
+        }
+        if !names.insert(file.path.to_lowercase()) {
+            return Err(format!("Duplicate project path: {}", file.path));
+        }
+    }
+    fs::create_dir(root).map_err(|e| {
+        format!(
+            "Could not create new project folder {}: {e}",
+            root.display()
+        )
+    })?;
+    let result = (|| {
+        for dir in directories {
+            fs::create_dir_all(root.join(dir))
+                .map_err(|e| format!("Could not create {dir}: {e}"))?;
+        }
+        for file in files {
+            let path = root.join(&file.path);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+            }
+            use std::io::Write;
+            let mut out = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+            out.write_all(file.content.as_bytes())
+                .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        return match fs::remove_dir_all(root) {
+            Ok(()) => Err(error),
+            Err(cleanup) => Err(format!(
+                "{error}. The incomplete folder {} could not be removed: {cleanup}",
+                root.display()
+            )),
+        };
+    }
+    Ok(())
 }
 
 /// Rename or move. Refuses to replace something that already exists.
@@ -151,7 +266,8 @@ pub fn move_path(from: &Path, to: &Path) -> Result<usize, String> {
     if !from.exists() {
         return Err(format!("{} does not exist.", from.display()));
     }
-    let canon_from = fs::canonicalize(from).map_err(|e| format!("Could not read {}: {e}", from.display()))?;
+    let canon_from =
+        fs::canonicalize(from).map_err(|e| format!("Could not read {}: {e}", from.display()))?;
     // The nearest existing ancestor of `to`, so a folder inside `from` is caught even if not created yet.
     let mut probe = to.to_path_buf();
     let canon_to = loop {
@@ -175,7 +291,9 @@ pub fn move_path(from: &Path, to: &Path) -> Result<usize, String> {
             .filter_map(|e| e.ok().map(|e| e.path()))
             .collect();
         // Folder settings the system leaves everywhere (Finder, Explorer) are not worth a clash: the destination's own are kept.
-        let junk = |n: &std::ffi::OsStr| matches!(n.to_str(), Some(".DS_Store" | "Thumbs.db" | "desktop.ini"));
+        let junk = |n: &std::ffi::OsStr| {
+            matches!(n.to_str(), Some(".DS_Store" | "Thumbs.db" | "desktop.ini"))
+        };
         let taken: Vec<String> = children
             .iter()
             .filter_map(|c| c.file_name())
@@ -183,7 +301,11 @@ pub fn move_path(from: &Path, to: &Path) -> Result<usize, String> {
             .map(|n| n.to_string_lossy().into_owned())
             .collect();
         if !taken.is_empty() {
-            return Err(format!("{} already has {}. Nothing was moved.", to.display(), taken.join(", ")));
+            return Err(format!(
+                "{} already has {}. Nothing was moved.",
+                to.display(),
+                taken.join(", ")
+            ));
         }
         let mut moved: Vec<String> = Vec::new();
         for c in &children {
@@ -194,7 +316,11 @@ pub fn move_path(from: &Path, to: &Path) -> Result<usize, String> {
                 continue;
             }
             if let Err(e) = move_one(c, &dest) {
-                return Err(if moved.is_empty() { e } else { format!("{e}. Already moved: {}.", moved.join(", ")) });
+                return Err(if moved.is_empty() {
+                    e
+                } else {
+                    format!("{e}. Already moved: {}.", moved.join(", "))
+                });
             }
             moved.push(name.to_string_lossy().into_owned());
         }
@@ -230,11 +356,29 @@ fn move_one(from: &Path, to: &Path) -> Result<(), String> {
     }
     if let Err(e) = copy_all(from, to) {
         // Leave the original untouched and clear away the partial copy.
-        let _ = if to.is_dir() { fs::remove_dir_all(to) } else { fs::remove_file(to) };
-        return Err(format!("Could not move {} to {}: {e}", from.display(), to.display()));
+        let _ = if to.is_dir() {
+            fs::remove_dir_all(to)
+        } else {
+            fs::remove_file(to)
+        };
+        return Err(format!(
+            "Could not move {} to {}: {e}",
+            from.display(),
+            to.display()
+        ));
     }
-    if from.is_dir() { fs::remove_dir_all(from) } else { fs::remove_file(from) }
-        .map_err(|e| format!("Copied {} to {}, but could not remove the original: {e}", from.display(), to.display()))
+    if from.is_dir() {
+        fs::remove_dir_all(from)
+    } else {
+        fs::remove_file(from)
+    }
+    .map_err(|e| {
+        format!(
+            "Copied {} to {}, but could not remove the original: {e}",
+            from.display(),
+            to.display()
+        )
+    })
 }
 
 /// Move a file or folder into `<project>/.trash/` instead of deleting it.
@@ -245,7 +389,10 @@ pub fn trash(path: &Path, project_root: &Path) -> Result<PathBuf, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let dest = trash.join(format!("{stamp}-{name}"));
     rename(path, &dest)?;
     Ok(dest)
@@ -271,7 +418,31 @@ mod tests {
         let to = d.join("Elsewhere/Many Write");
         assert_eq!(move_path(&from, &to).unwrap(), 1);
         assert!(!from.exists());
-        assert_eq!(fs::read_to_string(to.join("My Play/project.json")).unwrap(), "{}");
+        assert_eq!(
+            fs::read_to_string(to.join("My Play/project.json")).unwrap(),
+            "{}"
+        );
+    }
+
+    #[test]
+    fn creates_a_project_only_when_the_destination_does_not_exist() {
+        let d = tmp("create-project");
+        let root = d.join("Novel");
+        create_project(
+            &root,
+            &["manuscript".into()],
+            &[ProjectFileInput { path: "project.json".into(), content: "original".into() }],
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(root.join("project.json")).unwrap(), "original");
+        let error = create_project(
+            &root,
+            &[],
+            &[ProjectFileInput { path: "project.json".into(), content: "replacement".into() }],
+        )
+        .unwrap_err();
+        assert!(error.contains("Could not create new project folder"));
+        assert_eq!(fs::read_to_string(root.join("project.json")).unwrap(), "original");
     }
 
     #[test]

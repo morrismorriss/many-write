@@ -4,7 +4,7 @@
 
 import { isTitlePageName, TITLE_PAGE, titlePageStarter } from "../formats/titlepage";
 import { appPaths, BackendError, call, configApi, fsApi, join, normalize } from "../lib/backend";
-import { blockText, parseDoc, serializeDoc, adaptScriptTypes, type Block, type Note, type Run } from "../formats/markdown";
+import { blockText, extractGuides, parseDoc, restoreGuides, serializeDoc, adaptScriptTypes, type Block, type Note, type Run } from "../formats/markdown";
 import {
   getTemplate,
   hasType,
@@ -918,22 +918,26 @@ export class ProjectStore {
   }
 
   private frontMatter = new Map<string, string | null>();
+  private guideComments = new Map<string, string[]>();
 
   private serialize(id: string, blocks: Block[], notes?: Note[]): string {
     const t = this.templateFor(id);
-    return serializeDoc({ blocks, frontMatter: this.frontMatter.get(id) ?? null, notes }, t.mode);
+    const frontMatter = this.frontMatter.get(id) ?? null;
+    return restoreGuides(serializeDoc({ blocks, frontMatter, notes }, t.mode), this.guideComments.get(id) ?? [], frontMatter);
   }
 
   private setFromDisk(id: string, text: string, hash: string | null) {
     const t = this.templateFor(id);
-    const parsed = parseDoc(text, t.mode, hasType(t, "title"), hasType(t, "citation"));
+    const extracted = extractGuides(text);
+    const parsed = parseDoc(extracted.text, t.mode, hasType(t, "title"), hasType(t, "citation"));
     this.frontMatter.set(id, parsed.frontMatter);
+    this.guideComments.set(id, extracted.guides);
     const prev = this.docs.get(id);
     const rev = (prev?.rev ?? 0) + 1;
     this.docs.set(id, {
       text,
       hash,
-      blocks: this.parse(id, text),
+      blocks: this.parse(id, extracted.text),
       notes: parsed.notes,
       externalRev: (prev?.externalRev ?? 0) + 1,
       rev,
@@ -1697,6 +1701,10 @@ export class ProjectStore {
 
   docState(id: string) {
     return this.docs.get(id);
+  }
+
+  guideNotes(id: string): string[] {
+    return (this.guideComments.get(id) ?? []).map((comment) => comment.slice("<!-- GUIDE:".length, -3).trim());
   }
 
   /** Re-parse every document (used after the template changes). */

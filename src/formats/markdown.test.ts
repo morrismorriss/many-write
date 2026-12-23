@@ -10,6 +10,8 @@ import {
   serializeRuns,
   serializeScript,
   parseDoc,
+  extractGuides,
+  restoreGuides,
   serializeDoc,
   type Block,
 } from "./markdown";
@@ -383,6 +385,25 @@ describe("blank lines", () => {
   it("escapes a paragraph that is literally &nbsp;", () => {
     const md = serializeDoc({ blocks: [{ type: "paragraph", runs: [{ text: "&nbsp;" }] }], frontMatter: null }, "prose");
     expect(parseDoc(md, "prose").blocks[0].runs[0].text).toBe("&nbsp;");
+  });
+});
+
+describe("template guides", () => {
+  it("keeps guide comments in saved markdown but out of editable blocks", () => {
+    const source = `<!-- GUIDE: Start with the opening image. -->
+
+---
+title: My scene
+---
+
+The room is empty.
+`;
+    const extracted = extractGuides(source);
+    expect(extracted.guides).toEqual(["<!-- GUIDE: Start with the opening image. -->"]);
+    const parsed = parseDoc(extracted.text, "prose");
+    expect(parsed.blocks.map(blockText)).toEqual(["The room is empty."]);
+    expect(restoreGuides(serializeDoc(parsed, "prose"), extracted.guides, parsed.frontMatter)).toContain(extracted.guides[0]);
+    expect(extractGuides(restoreGuides(serializeDoc(parsed, "prose"), extracted.guides, parsed.frontMatter)).text).not.toContain("GUIDE:");
   });
 });
 

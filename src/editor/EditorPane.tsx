@@ -95,13 +95,14 @@ interface Props {
   template: Template;
   onCursor: (docId: string, index: number) => void;
   header?: React.ReactNode;
+  guides?: string[];
   /** Put the cursor on this line (jump to a layout issue or a search result). */
   focusReq?: { index: number; n: number; from?: number; to?: number } | null;
   search?: SearchHighlight | null;
   spellcheck: boolean;
 }
 
-export function EditorPane({ store, docId, template, onCursor, header, focusReq, search, spellcheck }: Props) {
+export function EditorPane({ store, docId, template, onCursor, header, guides = [], focusReq, search, spellcheck }: Props) {
   const doc = store.docState(docId)!;
   const templateRef = useRef(template);
   templateRef.current = template;
@@ -221,6 +222,7 @@ export function EditorPane({ store, docId, template, onCursor, header, focusReq,
       <div className="editor-scroll">
         <div className={breakStyle && "--break-img" in breakStyle ? "editor-column break-img" : "editor-column"} style={breakStyle}>
           {header}
+          <GuideNotes guides={guides} />
           <EditorContent editor={editor} />
         </div>
       </div>
@@ -272,6 +274,22 @@ export function EditorPane({ store, docId, template, onCursor, header, focusReq,
         />
       )}
     </div>
+  );
+}
+
+export function GuideNotes({ guides }: { guides: string[] }) {
+  const [open, setOpen] = useState(true);
+  if (!guides.length) return null;
+  return (
+    <section className="guide-panel" aria-label="Writing guides" data-testid="guide-panel">
+      <div className="guide-head">
+        <span>Writing guides</span>
+        <button className="guide-toggle" onClick={() => setOpen((value) => !value)} data-testid="toggle-guides">
+          {open ? "Hide guides" : "Show guides"}
+        </button>
+      </div>
+      {open && guides.map((guide, i) => <p className="guide-note" key={i}>{guide}</p>)}
+    </section>
   );
 }
 
