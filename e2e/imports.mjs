@@ -95,11 +95,12 @@ async function importVia(fixture, expectTemplate, choose = null) {
   await page.getByTestId("import").click();
   await page.getByTestId("import-summary").waitFor({ timeout: 10000 });
   const summary = await page.getByTestId("import-summary").innerText();
-  const tmpl = await page.getByTestId("import-template").inputValue();
+  const dialogue = page.getByTestId("import-dialog");
+  const tmpl = await dialogue.getByTestId("import-template").inputValue();
   ok(tmpl === expectTemplate, `${fixture}: detected ${tmpl} (${summary.split(".")[0]})`);
   await page.getByTestId("import-location").fill(OUT);
   if (choose) {
-    await page.getByTestId("import-template").selectOption(choose);
+    await dialogue.getByTestId("import-template").selectOption(choose);
     await page.getByTestId("import-title").fill(`${await page.getByTestId("import-title").inputValue()} (${choose})`);
   }
   const title = await page.getByTestId("import-title").inputValue();
