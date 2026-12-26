@@ -10,6 +10,7 @@ A local-first desktop writing app for **stage plays, screenplays, essays, books,
 - **Open and import**: open a single document on its own, or import Word, Final Draft, Fountain, PDF and RTF files.
 - **Play collections**: a trilogy or an evening of one-acts in one project. Each play has its own title page and front matter; import a Final Draft or Fountain file straight into each play.
 - **Plain files**: every scene is a markdown file in a folder you own. No account, no cloud, no lock-in.
+- **Undo and redo everywhere**: typing, adding, deleting, renaming, moving and archiving chapters, plus notes. The last 100 actions are kept for the session; ⌘Z / ⇧⌘Z (Ctrl+Z / Ctrl+Shift+Z on Windows and Linux).
 - **Your projects folder**: the home screen shows where new projects are saved. **Change…** picks another folder and can move the whole folder, every project in it, there; the folder button on a Recent project moves just that one.
 
 ![Stage play in the light theme](docs/screenshots/stage-play-light.png)
@@ -204,7 +205,7 @@ npm test && cargo test -p manywrite-core
 ```
 
 ```bash
-node e2e/smoke.mjs && node e2e/templates.mjs && node e2e/features.mjs && node e2e/imports.mjs
+node e2e/smoke.mjs && node e2e/templates.mjs && node e2e/features.mjs && node e2e/imports.mjs && node e2e/undo.mjs
 ```
 
 That runs the end-to-end checks against `npm run dev` (it needs Playwright).

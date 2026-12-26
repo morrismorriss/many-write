@@ -178,9 +178,9 @@ export function ZineEditor({ store, docId, header }: Props) {
   const [, setFontsReady] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
-  const history = useRef<{ undo: Block[][]; redo: Block[][] }>({ undo: [], redo: [] });
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
+  const externalRev = useRef(store.docState(docId)?.externalRev ?? 0);
 
   useEffect(() => {
     void loadZineFonts().then(() => setFontsReady((n) => n + 1));
@@ -217,8 +217,16 @@ export function ZineEditor({ store, docId, header }: Props) {
   useEffect(() => {
     setSelected(null);
     setEditing(null);
-    history.current = { undo: [], redo: [] };
   }, [docId]);
+
+  // Undo/redo replaced the page's blocks: stop editing so the restored text is shown.
+  useEffect(() => {
+    const rev = store.docState(docId)?.externalRev ?? 0;
+    if (rev === externalRev.current) return;
+    externalRev.current = rev;
+    setEditing(null);
+    setSelected((s) => (s !== null && s < (store.docState(docId)?.blocks.length ?? 0) ? s : null));
+  }, [store, docId, blocks]);
 
   // Fit the page to the space available.
   useLayoutEffect(() => {
@@ -243,13 +251,9 @@ export function ZineEditor({ store, docId, header }: Props) {
 
   const commit = useCallback(
     (next: Block[], remember = true) => {
-      if (remember) {
-        history.current.undo.push(blocksRef.current);
-        if (history.current.undo.length > 200) history.current.undo.shift();
-        history.current.redo = [];
-      }
       blocksRef.current = next;
-      store.updateDoc(docId, next);
+      // A drag is many updates but one step; typing in a box is one step too.
+      store.updateDoc(docId, next, remember ? "step" : "off");
     },
     [store, docId],
   );
@@ -261,18 +265,10 @@ export function ZineEditor({ store, docId, header }: Props) {
   };
 
   const undo = () => {
-    const prev = history.current.undo.pop();
-    if (!prev) return;
-    history.current.redo.push(blocksRef.current);
-    commit(prev, false);
-    setSelected((s) => (s !== null && s < prev.length ? s : null));
+    void store.undo();
   };
   const redo = () => {
-    const next = history.current.redo.pop();
-    if (!next) return;
-    history.current.undo.push(blocksRef.current);
-    commit(next, false);
-    setSelected((s) => (s !== null && s < next.length ? s : null));
+    void store.redo();
   };
 
   const addText = (text = "", at?: { x: number; y: number }, edit = true) => {
@@ -362,11 +358,8 @@ export function ZineEditor({ store, docId, header }: Props) {
       const dy = toPctY(ev.clientY - sy);
       if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
       moved = true;
-      if (!remembered) {
-        history.current.undo.push(blocksRef.current);
-        history.current.redo = [];
-        remembered = true;
-      }
+      const first = !remembered;
+      remembered = true;
       let patch: Partial<ZineBox>;
       const lines = { v: [] as number[], h: [] as number[] };
       if (!handle) {
@@ -438,7 +431,7 @@ export function ZineEditor({ store, docId, header }: Props) {
         patch = { x: round(x), y: round(y), w: round(w), h: round(h) };
       }
       setGuides(lines);
-      patchBox(i, patch, false);
+      patchBox(i, patch, first);
     };
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);

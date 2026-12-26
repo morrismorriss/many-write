@@ -682,13 +682,15 @@ export function FindBar({ store, docId, initialScope, onClose, onJump, onHighlig
   const replaceAll = () => {
     if (!re || !matches.length) return;
     const docs = [...new Set(matches.map((m) => m.docId))];
-    let n = 0;
-    for (const id of docs) {
-      const r = replaceInBlocks(store.docState(id)!.blocks, re, replace);
-      n += r.count;
-      if (r.count) store.replaceBlocks(id, r.blocks);
-    }
-    store.toast(`Replaced ${n} ${n === 1 ? "match" : "matches"} in ${docs.length} ${docs.length === 1 ? "document" : "documents"}.`);
+    void store.groupHistory(`Replace all in ${docs.length} ${docs.length === 1 ? "document" : "documents"}`, { docs }, () => {
+      let n = 0;
+      for (const id of docs) {
+        const r = replaceInBlocks(store.docState(id)!.blocks, re, replace);
+        n += r.count;
+        if (r.count) store.replaceBlocks(id, r.blocks);
+      }
+      store.toast(`Replaced ${n} ${n === 1 ? "match" : "matches"} in ${docs.length} ${docs.length === 1 ? "document" : "documents"}.`);
+    });
   };
   const title = (id: string) => store.node(id)?.title ?? "";
 

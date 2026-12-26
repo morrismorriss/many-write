@@ -33,6 +33,10 @@ export const Search = base(<><circle cx="11" cy="11" r="6.5" /><path d="M20 20l-
 export const Lock = base(<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></>);
 export const ArrowUp = base(<path d="M12 19V5M6 11l6-6 6 6" />);
 export const ArrowDown = base(<path d="M12 5v14M6 13l6 6 6-6" />);
+/** An arrow curving back: undo. */
+export const UndoIcon = base(<><path d="M9 14L4 9l5-5" /><path d="M4 9h9a6 6 0 010 12h-3" /></>);
+/** An arrow curving forward: redo. */
+export const RedoIcon = base(<><path d="M15 14l5-5-5-5" /><path d="M20 9h-9a6 6 0 000 12h3" /></>);
 // Binder icons: each kind of item has its own shape.
 /** A script page: a scene in a play or screenplay. */
 export const SceneIcon = base(<><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M8.5 12h7M10 16h4" /></>);
