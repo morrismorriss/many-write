@@ -18,6 +18,13 @@ const ok = (cond, msg) => {
   if (!cond) failures++;
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const waitForFile = async (p) => {
+  for (let i = 0; i < 50; i++) {
+    if (fs.existsSync(p)) return true;
+    await sleep(100);
+  }
+  return fs.existsSync(p);
+};
 const title = "Undo Book";
 const root = path.join(DIR, title);
 fs.rmSync(root, { recursive: true, force: true });
@@ -68,7 +75,7 @@ ok(fs.readFileSync(md("manuscript/01-chapter-1.md"), "utf8").includes("Second li
 await page.getByTestId("add-doc-manuscript").click();
 await page.getByTestId("binder-Chapter 2").waitFor();
 const second = md("manuscript/02-chapter-2.md");
-ok(fs.existsSync(second), "Chapter 2 has a file");
+ok(await waitForFile(second), "Chapter 2 has a file");
 await undoBtn.click();
 await sleep(1200);
 ok(!fs.existsSync(second), "undo removes the new chapter's file");
