@@ -4,6 +4,7 @@ import { Welcome } from "./components/Welcome";
 import { Workspace } from "./components/Workspace";
 import { ThemeBuilder } from "./components/ThemeBuilder";
 import { appPaths, fsApi, isTauri, openWindow, pickFile, pickFolder, pickSavePath } from "./lib/backend";
+import { loadEmojiFont } from "./lib/emojiFont";
 import { ImportDialog } from "./components/ImportDialog";
 import { ImportTemplateDialog } from "./components/ImportTemplateDialog";
 import { DonateDialog, donateOnLaunch } from "./components/Donate";
@@ -36,6 +37,12 @@ export function App() {
 
   const themes = [...BUILT_IN_THEMES, ...custom];
   const theme = themes.find((t) => t.id === settings.theme) ?? BUILT_IN_THEMES[0];
+
+  // Emoji are drawn by the bundled face, on screen and on the page, so the writer
+  // sees the same glyph either way. Loading it can wait; typing does not.
+  useEffect(() => {
+    void loadEmojiFont();
+  }, []);
 
   useEffect(() => {
     void (async () => {

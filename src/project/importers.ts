@@ -6,6 +6,7 @@ import { call, fsApi, join } from "../lib/backend";
 import { blockText, looksLikeCue, parseScript, serializeDoc, adaptScriptTypes, type Block, type Run } from "../formats/markdown";
 import { TEMPLATES, type TemplateId } from "../formats/templates";
 import { desiredName, emptyProject, newId, rootOf, serializeProject, slugify, type BinderNode, type Role } from "./model";
+import { DEFAULT_TEXT_SIZE, zineLayout, type ZineLayoutInfo } from "../formats/zine";
 import { projectReadme } from "./readme";
 
 export type ImportFormat = "docx" | "fdx" | "fountain" | "pdf" | "markdown" | "rtf";
@@ -52,6 +53,25 @@ export interface ImportPlan {
   raw?: string;
   /** Prose split into chapters at top-level headings, used when the writer picks Book. */
   chapters?: ImportNode[];
+  /** PDFs: the same file as zine pages, built only if the writer picks Zine. */
+  zine?: () => Promise<ZineImport>;
+  /** The formats this file can become. Left out: every format but zine. */
+  formats?: TemplateId[];
+}
+
+/** A PDF turned into zine pages: one per PDF page, each a picture. */
+export interface ZineImport {
+  pages: ImportNode[];
+  /** Files to write into the project's assets folder. */
+  assets: { name: string; text: string }[];
+}
+
+/** One page of a PDF drawn as an SVG picture, from the core. */
+export interface PdfPagePicture {
+  page: number;
+  width: number;
+  height: number;
+  svg: string;
 }
 
 interface Para {
@@ -281,7 +301,19 @@ interface PdfLine {
 
 export async function importPdf(path: string): Promise<ImportPlan> {
   const all = await call<PdfLine[]>("import.pdf", { path });
-  if (!all.length) throw new Error("No text was found in this PDF. If it is a scan, it needs text recognition (OCR) first.");
+  if (!all.length) {
+    // A scan, a comic or a poster: no words to rebuild, but the pages themselves
+    // still make a zine, so that is the only format offered.
+    return {
+      title: fileTitle(path),
+      template: "zine",
+      manuscript: [],
+      research: [],
+      formats: ["zine"],
+      summary: "This PDF has no text to rebuild, so each page is placed on a zine page as a picture.",
+      zine: () => pdfZinePages(path),
+    };
+  }
   // Drop page numbers and running headers/footers.
   const lines = all.filter((l) => !(/^\d+[A-Z]?\.?$/.test(l.text.trim()) && (l.y < 80 || l.y > l.pageHeight - 80)) && !/^\(?(MORE|CONTINUED)\)?$/i.test(l.text.trim()) && !/^CONTINUED:?(\s*\(\d+\))?$/.test(l.text.trim()));
   // Typical line spacing, to tell a blank line from a wrapped line.
@@ -302,7 +334,7 @@ export async function importPdf(path: string): Promise<ImportPlan> {
     const p1 = fixed.filter((l) => l.page === 1);
     const body = p1.length < 12 && cueCount(p1.map((l) => l.text)) === 0 && fixed.some((l) => l.page > 1) ? fixed.filter((l) => l.page > 1) : fixed;
     const blocks = scriptFromLines(body.map((l) => ({ text: l.text, gapBefore: l.gapBefore })));
-    return finishScript(title, blocks, `A script from a ${all[all.length - 1].page}-page PDF (${blocks.length} lines).`);
+    return { ...finishScript(title, blocks, `A script from a ${all[all.length - 1].page}-page PDF (${blocks.length} lines).`), zine: () => pdfZinePages(path) };
   }
   // Prose: a gap or an indented first line starts a paragraph.
   const left = Math.min(...lines.map((l) => l.x));
@@ -316,7 +348,42 @@ export async function importPdf(path: string): Promise<ImportPlan> {
     }
   }
   const blocks = paras.map((p) => ({ type: "paragraph" as const, runs: [{ text: p }] }));
-  return { title, template: "document", manuscript: [{ kind: "doc", title, blocks }], research: [], summary: `${paras.length} paragraphs from a ${all[all.length - 1].page}-page PDF.` };
+  return { title, template: "document", manuscript: [{ kind: "doc", title, blocks }], research: [], summary: `${paras.length} paragraphs from a ${all[all.length - 1].page}-page PDF.`, zine: () => pdfZinePages(path) };
+}
+
+/**
+ * A PDF as zine pages: every PDF page is drawn (words, pictures and layout
+ * kept exactly) and placed on a zine page as a picture the writer can move,
+ * crop and type over. Blank pages fill the sheet, as a new zine starts.
+ */
+export async function pdfZinePages(path: string, layout: ZineLayoutInfo = zineLayout(undefined)): Promise<ZineImport> {
+  const pictures = await call<PdfPagePicture[]>("import.pdfPages", { path });
+  if (!pictures.length) throw new Error("This PDF has no pages to place on a zine.");
+  return zinePagesFromPdf(pictures, layout);
+}
+
+/** The zine pages for a PDF's drawn pages: one picture box per page, then blanks to fill the sheet. */
+export function zinePagesFromPdf(pictures: PdfPagePicture[], layout: ZineLayoutInfo): ZineImport {
+  const assets = pictures.map((p) => ({ name: `pdf-page-${p.page}-${newId().slice(0, 6)}.svg`, text: p.svg }));
+  const pageAspect = layout.page.w / layout.page.h;
+  const pages: ImportNode[] = pictures.map((p, i) => {
+    // A PDF page the same shape as the zine page fills it; a different shape is fitted whole.
+    const fit = Math.abs(p.width / p.height - pageAspect) / pageAspect < 0.02 ? "cover" : "contain";
+    return {
+      kind: "doc",
+      title: `Page ${i + 1}`,
+      blocks: [{ type: "image", runs: [], src: `assets/${assets[i].name}`, box: { x: 0, y: 0, w: 100, h: 100, fit } }],
+    };
+  });
+  return { pages: padZinePages(pages, layout), assets };
+}
+
+/** Blank pages after the last one, so a zine always fills whole sheets (4 or 8 pages). */
+export function padZinePages(pages: ImportNode[], layout: ZineLayoutInfo): ImportNode[] {
+  const total = Math.max(layout.multiple, Math.ceil(pages.length / layout.multiple) * layout.multiple);
+  const out = [...pages];
+  for (let i = out.length; i < total; i++) out.push({ kind: "doc", title: `Page ${i + 1}`, blocks: [] });
+  return out;
 }
 
 export async function importRtf(path: string): Promise<ImportPlan> {
@@ -352,8 +419,17 @@ export async function planImport(path: string): Promise<ImportPlan> {
 }
 
 /** Convert a plan's documents when the writer picks a different format (e.g. screenplay -> stage play). */
-function blocksFor(blocks: Block[], template: TemplateId): Block[] {
+/** Map imported blocks onto the blocks a template uses. */
+export function blocksFor(blocks: Block[], template: TemplateId): Block[] {
   const t = TEMPLATES[template];
+  if (t.mode === "zine") {
+    // A PDF page already placed on a zine page keeps its box. Words from another
+    // file become one text box, ready to drag and resize.
+    const boxed = blocks.filter((b) => b.box);
+    if (boxed.length) return boxed;
+    const runs = blocks.flatMap((b, i) => (i ? [{ text: "\n\n" } as Run, ...b.runs] : b.runs));
+    return runs.length ? [{ type: "paragraph", runs, box: { x: 8, y: 8, w: 84, h: 84, size: DEFAULT_TEXT_SIZE, font: "serif", align: "left" } }] : [];
+  }
   if (t.mode === "script") {
     const action = template === "screenplay" ? "action" : "direction";
     return blocks.map((b) => (b.type === "direction" || b.type === "action" || b.type === "paragraph" ? { ...b, type: action } : b));
@@ -370,7 +446,10 @@ export async function createFromImport(location: string, plan: ImportPlan, templ
   const root = join(location, plan.title.replace(/[\\/:*?"<>|]+/g, "-").trim() || "Imported");
   if (await fsApi.exists(join(root, "project.json"))) throw new Error(`There is already a project in ${root}.`);
   const data = emptyProject(plan.title, template, author, t.titlePageDefault);
+  if (t.mode === "zine") data.settings.zineLayout = zineLayout(data.settings.zineLayout).id;
   const raw = plan.raw;
+  /** PDFs turned into zine pages: the pictures to write into assets/. */
+  let zineAssets: { name: string; text: string }[] = [];
   const write = async (parentDir: string, parent: BinderNode, nodes: ImportNode[], role: Role) => {
     const taken = new Set<string>();
     for (const [i, n] of nodes.entries()) {
@@ -384,7 +463,7 @@ export async function createFromImport(location: string, plan: ImportPlan, templ
         await write(path, node, n.children ?? [], role);
       } else {
         const mode = role === "manuscript" ? t.mode : role === "front" || role === "back" ? "prose" : "notes";
-        const content = raw !== undefined && role === "manuscript" ? raw : serializeDoc({ blocks: role === "manuscript" ? blocksFor(n.blocks ?? [], template) : (n.blocks ?? []), frontMatter: null }, mode);
+        const content = raw !== undefined && role === "manuscript" && t.mode !== "zine" ? raw : serializeDoc({ blocks: role === "manuscript" ? blocksFor(n.blocks ?? [], template) : (n.blocks ?? []), frontMatter: null }, mode);
         await fsApi.write(path, content, null, true);
       }
       if (n.notes) {
@@ -394,8 +473,21 @@ export async function createFromImport(location: string, plan: ImportPlan, templ
     }
   };
   for (const r of ["front-matter", "manuscript", "back-matter", "characters", "research", "archive", "notes"]) await fsApi.mkdir(join(root, r));
-  const manuscript = template === "book" && plan.chapters ? plan.chapters : plan.manuscript;
+  let manuscript = template === "book" && plan.chapters ? plan.chapters : plan.manuscript;
+  if (t.mode === "zine" && plan.zine) {
+    // The writer picked Zine: draw every page of the PDF now, and place them.
+    const z = await plan.zine();
+    manuscript = z.pages;
+    zineAssets = z.assets;
+  } else if (t.mode === "zine") {
+    manuscript = padZinePages(manuscript, zineLayout(data.settings.zineLayout));
+  }
+  if (!manuscript.length) throw new Error(`There is nothing in this file to import as ${t.name}.`);
   await write(join(root, "manuscript"), rootOf(data, "manuscript"), manuscript, "manuscript");
+  if (zineAssets.length) {
+    await fsApi.mkdir(join(root, "assets"));
+    for (const a of zineAssets) await fsApi.write(join(root, "assets", a.name), a.text, null, true);
+  }
   await write(join(root, "research"), rootOf(data, "research"), plan.research, "research");
   await write(join(root, "characters"), rootOf(data, "characters"), plan.characters ?? [], "characters");
   await write(join(root, "front-matter"), rootOf(data, "front"), plan.front ?? [], "front");
