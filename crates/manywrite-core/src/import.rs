@@ -496,6 +496,52 @@ pub fn pdf(bytes: Vec<u8>) -> Result<Vec<PdfLine>, String> {
     Ok(lines)
 }
 
+/// One page of a PDF drawn as an SVG picture, with the page's size in points.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfPage {
+    pub page: usize,
+    pub width: f32,
+    pub height: f32,
+    pub svg: String,
+}
+
+/// The most pages one import takes: a zine is a few sheets, not a whole book.
+pub const PDF_PAGE_LIMIT: usize = 64;
+
+/// Every page of a PDF as an SVG picture, so it can sit on a zine page. Words,
+/// fonts, pictures and layout are kept exactly, because each page is drawn, not
+/// re-flowed: what the PDF shows is what the zine prints.
+pub fn pdf_pages(bytes: Vec<u8>) -> Result<Vec<PdfPage>, String> {
+    use hayro_interpret::InterpreterSettings;
+    let pdf =
+        hayro_syntax::Pdf::new(bytes).map_err(|e| format!("The PDF could not be read: {e:?}"))?;
+    let total = pdf.pages().len();
+    if total == 0 {
+        return Err("This PDF has no pages.".to_string());
+    }
+    if total > PDF_PAGE_LIMIT {
+        return Err(format!(
+            "This PDF has {total} pages. A zine import takes up to {PDF_PAGE_LIMIT}."
+        ));
+    }
+    let cache = hayro_svg::RenderCache::new();
+    let interpreter = InterpreterSettings::default();
+    let render = hayro_svg::SvgRenderSettings::default();
+    let mut out = Vec::with_capacity(total);
+    for (pi, page) in pdf.pages().iter().enumerate() {
+        let (w, h) = page.render_dimensions();
+        let svg = hayro_svg::convert(page, &cache, &interpreter, &render);
+        out.push(PdfPage {
+            page: pi + 1,
+            width: w,
+            height: h,
+            svg,
+        });
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------- RTF
 
 /// A small RTF reader: paragraphs, bold/italic/underline, Unicode and code-page characters.
@@ -796,6 +842,43 @@ mod tests {
         // The cue sits about 2.2in right of the action margin, dialogue about 1in.
         assert!((lines[1].x - lines[0].x - 158.4).abs() < 3.0, "{lines:?}");
         assert!((lines[2].x - lines[0].x - 72.0).abs() < 3.0, "{lines:?}");
+    }
+
+    #[test]
+    fn pdf_pages_become_pictures_a_zine_can_print() {
+        // A two-by-two red PNG, so the PDF carries a picture as well as words.
+        const DOT_PNG: &[u8] = &[
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 2,
+            8, 2, 0, 0, 0, 253, 212, 154, 115, 0, 0, 0, 16, 73, 68, 65, 84, 120, 156, 99, 184,
+            96, 96, 0, 68, 12, 16, 10, 0, 35, 206, 4, 193, 47, 83, 255, 231, 0, 0, 0, 0, 73, 69,
+            78, 68, 174, 66, 96, 130,
+        ];
+        let dir = std::env::temp_dir().join(format!("mw-pdf-zine-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("dot.png"), DOT_PNG).unwrap();
+
+        // A PDF page with words, a rule and a picture.
+        let src = "#set page(width: 4.25in, height: 5.5in, margin: 12pt)\n#set text(size: 12pt)\nHello there\n#line(length: 100%)\n#image(\"/dot.png\", width: 1in)\n";
+        let mut engine = crate::engine::Engine::new();
+        engine.set_root(Some(dir.clone()));
+        let report = engine.compile(src, &[]);
+        assert!(report.ok, "errors: {:?}", report.errors);
+        let pages = pdf_pages(engine.pdf().unwrap()).unwrap();
+        assert_eq!(pages.len(), 1);
+        assert!(pages[0].svg.contains("<svg"), "{}", &pages[0].svg[..80.min(pages[0].svg.len())]);
+        // Pictures travel inside the SVG, so a photo on the page is not lost.
+        assert!(pages[0].svg.contains("data:image/png;base64,"));
+        assert!(pages[0].width > 300.0 && pages[0].height > 390.0);
+
+        // The SVG is a picture Typst places on a zine page, exactly as the app does.
+        std::fs::write(dir.join("page.svg"), &pages[0].svg).unwrap();
+        let mut zine = crate::engine::Engine::new();
+        zine.set_root(Some(dir.clone()));
+        let zsrc = "#set page(width: 4.25in, height: 5.5in, margin: 0pt)\n#box(width: 4.25in, height: 5.5in, clip: true, image(\"/page.svg\", width: 100%, height: 100%, fit: \"contain\"))\n";
+        let zreport = zine.compile(zsrc, &[]);
+        assert!(zreport.ok, "errors: {:?}", zreport.errors);
+        assert_eq!(zreport.page_count, 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

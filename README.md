@@ -62,6 +62,8 @@ Add **Front matter › + › Chapters** to include an automatically updated chap
 
 A character named in capitals in a stage direction or action line counts as in the scene even without speaking (shown in brackets, and as ○ in the plot). Names on a **Cast of characters** page count too, so a silent role is still found, and a character on the cast list who never appears is still listed. In production mode, page numbers are the locked ones (12A, 12B). Click a scene to go to it. **Export PDF…** saves the whole report; **Export … as CSV** saves the tab you are on for a spreadsheet. In a collection, pick a single play or the whole collection; scenes are numbered from 1 in each play.
 
+**Emoji**: type **/emoji** in any format — scripts, poems, essays, books, notes, and a zine text box — to search by name (heart, coffee, star, pizza) and put one at the cursor. Recent picks come first next time. Press Enter to take the first match, or click one; Escape closes the picker. Emoji are drawn from the bundled **Noto Emoji** face on screen and on the page alike, so a page of emoji looks the same while you type, in the PDF, and on another computer: in outline rather than colour, as the typesetter has no colour emoji, so emoji print in black and white.
+
 **Page breaks**: stage plays, poems, play collections and documents start each scene, poem or page on a new page. Screenplays, essays, articles and a book chapter's sections run on, in the preview and in PDF, Word and EPUB exports (scripts can change this in File › Project settings).
 
 **Citations**: in essays, books, articles and documents, type **/cite** for **Citation…**. Enter the source (book, article or web page) and the page. In MLA the in-text citation goes at the cursor, `(Morrison 23)`; in Chicago notes a superscript marker goes there and the note carries the full reference, printed at the foot of the page or in an **Endnotes** section, whichever the essay's settings say. Word exports carry real footnotes or endnotes; EPUB exports link each marker to an Endnotes page with backlinks. The full entry goes in alphabetical order on the **Works Cited** or **Bibliography** page, which is made if there isn't one. Every source is remembered: the next **/cite** lists it, so citing it again is one click (the cursor waits for the page number). In Chicago notes, type **/note** for a note that is not a citation, and click a note marker to edit or delete it. If **Zotero 7** is running on the same computer, **From Zotero…** searches your library through its local API and fills in the source for you (if the search fails while Zotero is open, turn on **Allow other applications on this computer to communicate with Zotero** in Zotero's Advanced settings).
@@ -128,10 +130,10 @@ On the page, and in DOCX and EPUB exports, simultaneous dialogue sits in a share
 
 | From | What comes across |
 | --- | --- |
-| Word (.docx) | Opens as one Document with its headings, paragraphs and bold/italic/underline; choose Book to split it into chapters at its top headings. Script styles (Character, Dialogue…) become script elements |
+| Word (.docx) | Opens as one Document with its headings, paragraphs and bold/italic/underline; choose Book to split it into chapters at its top headings, or Zine to put the words in one box on the page, ready to move. Script styles (Character, Dialogue…) become script elements |
 | Final Draft (.fdx) | Every element and its emphasis, split into scenes; the title from the title page |
 | Fountain | Elements, title page, scenes |
-| PDF | The text, rebuilt into paragraphs; scripts are recognised and rebuilt into cues, dialogue, parentheticals and scenes. Scanned PDFs need text recognition first |
+| PDF | The text, rebuilt into paragraphs; scripts are recognised and rebuilt into cues, dialogue, parentheticals and scenes. Choose Zine to draw each page and place it on a zine page as a picture — fonts, layout and pictures kept exactly — which also works for scans and picture-only PDFs, where Zine is the only format offered |
 | RTF | Paragraphs and emphasis |
 
 The original file is never changed.

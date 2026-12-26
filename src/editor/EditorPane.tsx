@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import Text from "@tiptap/extension-text";
 import Bold from "@tiptap/extension-bold";
 import Italic from "@tiptap/extension-italic";
 import HardBreak from "@tiptap/extension-hard-break";
 import { UndoRedo } from "@tiptap/extensions";
-import { ElementNode, ImageNode, NoteRefNode, ScriptDocument, ScriptKeys, UnderlineMark, blocksToContent, docToBlocks, insertCitation, insertNoteRef, setLineType, type SearchHighlight } from "./extensions";
+import { ElementNode, ImageNode, NoteRefNode, ScriptDocument, ScriptKeys, UnderlineMark, blocksToContent, docToBlocks, insertCitation, insertEmoji, insertNoteRef, setLineType, type SearchHighlight } from "./extensions";
 import { CitationDialog } from "../components/CitationDialog";
 import { NoteDialog } from "../components/NoteDialog";
+import { EmojiPopover, type EmojiPoint } from "../components/EmojiPicker";
 import { newId, roleOf } from "../project/model";
 import { elementLabel, hasType, type ElementType, type Template } from "../formats/templates";
 import { parseInline, serializeRuns, parseDoc, serializeDoc, type Block } from "../formats/markdown";
@@ -50,6 +51,7 @@ function extensions(
     citations?: () => boolean;
     requestCitation?: () => void;
     requestNote?: () => void;
+    requestEmoji?: () => void;
   },
 ) {
   return [
@@ -71,6 +73,7 @@ function extensions(
       notify: (message) => store.toast(message),
       getCitations: () => (opts.citations?.() ? { sources: store.sources, style: store.citationStyle } : null),
       requestCitation: opts.requestCitation,
+      requestEmoji: opts.requestEmoji,
       getNotePlacement: () => (opts.citations?.() ? store.notePlacement : null),
       requestNote: opts.requestNote,
       addNote: (id, runs) => store.addNote(opts.docId, id, runs),
@@ -113,6 +116,8 @@ export function EditorPane({ store, docId, template, onCursor, header, guides = 
   const [menuOpen, setMenuOpen] = useState(false);
   const [citing, setCiting] = useState(false);
   const [noteEdit, setNoteEdit] = useState<{ id: string; isNew: boolean } | null>(null);
+  const [emojiAt, setEmojiAt] = useState<EmojiPoint | null>(null);
+  const editorRef = useRef<Editor | null>(null);
   const citable = () => CITING.includes(templateRef.current.id) && ["manuscript", "archive"].includes(roleOf(store.data, docId) ?? "");
   const extRev = useRef(doc.externalRev);
   const breakStyle = useSceneBreakStyle(store, template);
@@ -126,8 +131,16 @@ export function EditorPane({ store, docId, template, onCursor, header, guides = 
     return blocksToContent(blocks.length || !h?.type ? blocks : [{ type: h.type, runs: [] }], template);
   };
 
+  /** "/emoji": the picker opens under the caret. */
+  const openEmoji = () => {
+    const view = editorRef.current?.view;
+    if (!view) return;
+    const c = view.coordsAtPos(view.state.selection.from);
+    setEmojiAt({ top: c.bottom + 4, left: c.left });
+  };
+
   const editor = useEditor({
-    extensions: extensions(store, { docId, template: () => templateRef.current, names: () => namesRef.current, search: () => searchRef.current, hint, citations: citable, requestCitation: () => setCiting(true), requestNote: () => setNoteEdit({ id: newId(), isNew: true }) }),
+    extensions: extensions(store, { docId, template: () => templateRef.current, names: () => namesRef.current, search: () => searchRef.current, hint, citations: citable, requestCitation: () => setCiting(true), requestNote: () => setNoteEdit({ id: newId(), isNew: true }), requestEmoji: openEmoji }),
     content: initial(doc.blocks),
     autofocus: "end",
     editorProps: {
@@ -159,6 +172,7 @@ export function EditorPane({ store, docId, template, onCursor, header, guides = 
 
   // Character names for the picker, refreshed as the manuscript changes.
   namesRef.current = template.mode === "script" ? store.characterNames(docId) : [];
+  editorRef.current = editor ?? null;
 
   useEffect(() => {
     editor?.view.dom.setAttribute("spellcheck", String(spellcheck));
@@ -248,6 +262,19 @@ export function EditorPane({ store, docId, template, onCursor, header, guides = 
           }}
         />
       )}
+      {emojiAt && (
+        <EmojiPopover
+          at={emojiAt}
+          onClose={() => {
+            setEmojiAt(null);
+            editor?.commands.focus();
+          }}
+          onPick={(emoji) => {
+            if (editorRef.current) insertEmoji(editorRef.current.view, emoji);
+            setEmojiAt(null);
+          }}
+        />
+      )}
       {noteEdit && (
         <NoteDialog
           title={noteEdit.isNew ? "Add a note" : "Edit the note"}
@@ -297,8 +324,17 @@ export function GuideNotes({ guides }: { guides: string[] }) {
 export function NotesEditor({ store, nodeId, markdown, template, spellcheck, onChange }: { store: ProjectStore; nodeId: string; markdown: string; template: Template; spellcheck: boolean; onChange: (md: string) => void }) {
   const templateRef = useRef(template);
   const last = useRef(markdown);
+  const [emojiAt, setEmojiAt] = useState<EmojiPoint | null>(null);
+  const editorRef = useRef<Editor | null>(null);
+  /** The picker opens under the caret, the only place notes have to hang it from. */
+  const openEmoji = () => {
+    const view = editorRef.current?.view;
+    if (!view) return;
+    const c = view.coordsAtPos(view.state.selection.from);
+    setEmojiAt({ top: c.bottom + 4, left: c.left });
+  };
   const editor = useEditor({
-    extensions: extensions(store, { docId: nodeId, template: () => templateRef.current, names: () => [], search: () => null }),
+    extensions: extensions(store, { docId: nodeId, template: () => templateRef.current, names: () => [], search: () => null, requestEmoji: openEmoji }),
     content: blocksToContent(parseDoc(markdown, "notes").blocks, template),
     editorProps: { attributes: { class: "mw-editor mode-notes notes-editor", spellcheck: String(spellcheck), "data-testid": "notes" } },
     onUpdate: ({ editor }) => {
@@ -313,6 +349,24 @@ export function NotesEditor({ store, nodeId, markdown, template, spellcheck, onC
     last.current = markdown;
     editor.commands.setContent(blocksToContent(parseDoc(markdown, "notes").blocks, template), { emitUpdate: false });
   }, [editor, markdown, template]);
+  editorRef.current = editor ?? null;
   void nodeId;
-  return <EditorContent editor={editor} className="notes-scroll" />;
+  return (
+    <>
+      <EditorContent editor={editor} className="notes-scroll" />
+      {emojiAt && (
+        <EmojiPopover
+          at={emojiAt}
+          onClose={() => {
+            setEmojiAt(null);
+            editor?.commands.focus();
+          }}
+          onPick={(emoji) => {
+            if (editorRef.current) insertEmoji(editorRef.current.view, emoji);
+            setEmojiAt(null);
+          }}
+        />
+      )}
+    </>
+  );
 }

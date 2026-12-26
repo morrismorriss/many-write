@@ -529,3 +529,16 @@ fn simultaneous_rows_have_no_orphans_or_stranded_cues() {
         assert!(report.issues.is_empty(), "{tmpl} issues: {:#?}", report.issues);
     }
 }
+
+#[test]
+fn emoji_print_from_the_bundled_face() {
+    // Every bundled format sets its own font; emoji must still be drawn, from Noto Emoji.
+    let mut engine = Engine::new();
+    let src = "#set page(width: 6in, height: 4in)\n#set text(size: 14pt)\nA note about lunch 😀 ☕ and a heart ❤ plus a book 📖 ✨\n";
+    let report = engine.compile(src, &[]);
+    assert!(report.ok, "emoji failed to typeset: {:?}", report.errors);
+    let pdf = engine.pdf().unwrap();
+    let lines = manywrite_core::import::pdf(pdf).unwrap();
+    let text = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
+    assert!(text.contains("😀") && text.contains("☕") && text.contains("❤"), "{text:?}");
+}

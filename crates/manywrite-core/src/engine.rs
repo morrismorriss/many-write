@@ -52,6 +52,9 @@ const BUNDLED_FONTS: &[&[u8]] = &[
     include_bytes!("../fonts/BebasNeue-Regular.ttf"),
     include_bytes!("../fonts/PermanentMarker-Regular.ttf"),
     include_bytes!("../fonts/SpecialElite-Regular.ttf"),
+    // Emoji in every format (SIL OFL 1.1). Monochrome, so it prints as black
+    // and white like the rest of the page.
+    include_bytes!("../fonts/NotoEmoji-Regular.ttf"),
 ];
 
 struct FontStore {

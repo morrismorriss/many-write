@@ -482,6 +482,8 @@ export interface ScriptKeysOptions {
   onCite?: (id: string) => void;
   /** "/note": ask the writer for the text of a new note. */
   requestNote?: () => void;
+  /** "/emoji": ask the writer for an emoji to put at the cursor. */
+  requestEmoji?: () => void;
   /** A remembered source was cited as a note: its text is ready to store. */
   addNote?: (id: string, runs: Run[]) => void;
   /** A word about what just happened, e.g. that six is the most who can speak at once. */
@@ -492,6 +494,9 @@ const CITE_WORDS = ["citation", "cite", "source", "reference", "mla", "chicago",
 
 /** "/simultaneous": scripts only. */
 const TOGETHER_WORDS = ["simultaneous", "together", "dual", "duet", "unison", "speak at once", "at once", "sim"];
+
+/** "/emoji": offered in every format. */
+const EMOJI_WORDS = ["emoji", "emoticon", "smiley", "face", "icon", "symbol"];
 
 export interface SearchHighlight {
   re: RegExp;
@@ -516,6 +521,10 @@ function slashItems(
     if (!q) items.push(together);
     else if (TOGETHER_WORDS.some((w) => w.startsWith(q))) items.unshift(together);
   }
+  // An emoji anywhere in any format.
+  const emoji: MenuItem = { label: "Emoji…", value: "emoji" };
+  if (!q) items.push(emoji);
+  else if (EMOJI_WORDS.some((w) => w.startsWith(q))) items.unshift(emoji);
   if (!cite) return items;
   // "/cite" offers a new citation first, then every source cited before, newest first.
   const citeWord = !!q && CITE_WORDS.some((w) => w.startsWith(q));
@@ -555,6 +564,13 @@ export function insertCitation(view: EditorView, src: Source, style: CitationSty
   const end = at + frag.size;
   tr = tr.setSelection(TextSelection.create(tr.doc, page.trim() ? end : at + lead + caret));
   view.dispatch(tr.scrollIntoView());
+  view.focus();
+}
+
+/** Put an emoji at the cursor, keeping the marks of the words around it. */
+export function insertEmoji(view: EditorView, emoji: string) {
+  if (!emoji) return;
+  view.dispatch(view.state.tr.insertText(emoji).scrollIntoView());
   view.focus();
 }
 
@@ -667,6 +683,11 @@ function choose(view: EditorView, info: PopupInfo, i: number, opts: ScriptKeysOp
     if (item.value === "sim") {
       view.dispatch(tr);
       startTogether(view, opts.notify);
+      return true;
+    }
+    if (item.value === "emoji") {
+      view.dispatch(tr);
+      opts.requestEmoji?.();
       return true;
     }
     if (item.value === "song" && tr.selection.$from.parent.textContent.trim()) {
