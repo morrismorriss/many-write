@@ -282,7 +282,7 @@ export class ProjectStore {
       try {
         data = JSON.parse(r.content);
       } catch (e) {
-        throw new Error(`project.json in ${root} is not valid JSON (${(e as Error).message}). Fix it in a text editor and try again.`);
+        throw new Error(`project.json in ${root} is not valid JSON (${(e as Error).message}). Fix it in a text editor and try again.`, { cause: e });
       }
     } else {
       if (!(await fsApi.exists(root))) throw new Error(`${root} does not exist.`);
@@ -1533,7 +1533,7 @@ export class ProjectStore {
       const newParent = where === "inside" ? target : parentOf(this.data, targetId)!;
       oldParent.children = oldParent.children!.filter((c) => c.id !== id);
       const kids = (newParent.children ??= []);
-      let at = where === "inside" ? kids.length : kids.findIndex((k) => k.id === targetId) + (where === "after" ? 1 : 0);
+      const at = where === "inside" ? kids.length : kids.findIndex((k) => k.id === targetId) + (where === "after" ? 1 : 0);
       kids.splice(at, 0, node);
       if (oldParent !== newParent) {
         // Move the file into its new folder under a temporary name, then renumber both folders.

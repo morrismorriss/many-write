@@ -464,7 +464,7 @@ export function Pomodoro({ settings, onChange, notify }: { settings: PomodoroSet
       }
     }, 500);
     return () => window.clearInterval(t);
-  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps -- one timer per run; the other values are read as it starts
 
   const reset = (ph: Phase = phase) => {
     setRunning(false);
@@ -560,7 +560,7 @@ export function StatsPanel({ store, report, ids }: { store: ProjectStore; report
         return { id: node.id, title: node.title, depth, folder: node.kind === "folder", words: node.kind === "doc" ? wordCount(blocks) : 0, pages: s ? s[1] - s[0] + 1 : 0, range: s ? (s[0] === s[1] ? `p. ${s[0]}` : `pp. ${s[0]}–${s[1]}`) : "" };
       }),
     }));
-  }, [open, report, ids, store, store.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, report, ids, store, store.version]); // eslint-disable-line react-hooks/exhaustive-deps -- store.version changes whenever the store's contents do
 
   const total = rows.reduce((n, g) => n + g.docs.reduce((m, d) => m + d.words, 0), 0);
   const scriptPages = report?.ok ? report.pageCount - (store.data.settings.titlePage && store.template.titlePageDefault ? 1 : 0) : 0;
@@ -642,6 +642,7 @@ export function FindBar({ store, docId, initialScope, onClose, onJump, onHighlig
   const [showList, setShowList] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.select(), []);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- reopening with the other shortcut changes the scope
   useEffect(() => setScope(initialScope), [initialScope]);
   useEffect(() => {
     if (scope === "all") void store.loadAllDocs();
@@ -655,17 +656,17 @@ export function FindBar({ store, docId, initialScope, onClose, onJump, onHighlig
     const walk = (ns: typeof store.data.binder) => ns.forEach((n) => (n.kind === "doc" ? all.push(n.id) : walk(n.children ?? [])));
     walk(store.data.binder);
     return all;
-  }, [scope, docId, store, store.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [scope, docId, store, store.version]); // eslint-disable-line react-hooks/exhaustive-deps -- store.version changes whenever the store's contents do
   const matches = useMemo(
     () => (re ? docIds.flatMap((id) => findInBlocks(id, store.docState(id)?.blocks ?? [], re)) : []),
-    [re, docIds, store, store.version], // eslint-disable-line react-hooks/exhaustive-deps
+    [re, docIds, store, store.version], // eslint-disable-line react-hooks/exhaustive-deps -- store.version changes whenever the store's contents do
   );
   const current = matches.length ? matches[Math.min(cur, matches.length - 1)] : null;
 
   useEffect(() => {
     onHighlight(re ? { re, current: current && current.docId === docId ? { index: current.index, from: current.from } : null } : null);
-  }, [re, current?.docId, current?.index, current?.from, docId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => onHighlight(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [re, current?.docId, current?.index, current?.from, docId]); // eslint-disable-line react-hooks/exhaustive-deps -- compares the match by its place, as the object is new each time
+  useEffect(() => () => onHighlight(null), []); // eslint-disable-line react-hooks/exhaustive-deps -- clears the highlight once, on closing
 
   const go = (step: number) => {
     if (!matches.length) return;

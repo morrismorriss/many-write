@@ -137,7 +137,7 @@ export function serializeRuns(runs: Run[], { marks = true, notes }: { marks?: bo
       out += `[^${n ?? r.note}]`;
       continue;
     }
-    let t = r.text.replace(ESCAPABLE, (m) => "\\" + m);
+    const t = r.text.replace(ESCAPABLE, (m) => "\\" + m);
     if (!marks || !t) {
       out += t;
       continue;
@@ -191,7 +191,7 @@ export function parseInline(src: string, { notes = false }: { notes?: boolean } 
   };
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
-    if (c === "\\" && i + 1 < src.length && /[\\*_`#>@!()\[\].+&~-]/.test(src[i + 1])) {
+    if (c === "\\" && i + 1 < src.length && /[\\*_`#>@!()[\].+&~-]/.test(src[i + 1])) {
       buf += src[++i];
       continue;
     }
@@ -654,7 +654,7 @@ export function serializeProse(doc: ParsedDoc): string {
         if (text) parts.push(`-> ${text.replace(/\\\n/g, " ")} <-`);
         break;
       case "image":
-        if (b.src) parts.push(`![${blockText(b).replace(/[\[\]]/g, "")}](${safeEncodeUri(b.src)})`);
+        if (b.src) parts.push(`![${blockText(b).replace(/[[\]]/g, "")}](${safeEncodeUri(b.src)})`);
         break;
       case "quote":
         if (text) parts.push(text.split("\n").map((l) => `> ${l}`).join("\n"));
@@ -843,7 +843,7 @@ export function serializeNotes(doc: ParsedDoc): string {
       case "todo": line = `- [ ] ${text}`; break;
       case "todo_done": line = `- [x] ${text}`; break;
       case "divider": line = "---"; break;
-      case "image": line = `![${blockText(b).replace(/[\[\]]/g, "")}](${safeEncodeUri(b.src ?? "")})`; break;
+      case "image": line = `![${blockText(b).replace(/[[\]]/g, "")}](${safeEncodeUri(b.src ?? "")})`; break;
       case "quote": line = text.split("\n").map((l) => `> ${l}`).join("\n"); break;
       case "callout": line = text.split("\n").map((l, k) => (k ? `> ${l}` : `> [!note] ${l}`)).join("\n"); break;
       case "text_left":

@@ -488,7 +488,7 @@ fn sim_source(header: &str, direction: &str) -> (String, Vec<ElementSpan>) {
     let say = |n: usize| words.split(' ').cycle().take(n).collect::<Vec<_>>().join(" ");
     let mut src = String::from(header);
     let mut els = Vec::new();
-    let mut push = |src: &mut String, els: &mut Vec<ElementSpan>, kind: &str, prev: &str, text: String, sim: bool| {
+    let push = |src: &mut String, els: &mut Vec<ElementSpan>, kind: &str, prev: &str, text: String, sim: bool| {
         let start = src.len();
         let p = if prev == "none" { "none".to_string() } else { format!("\"{prev}\"") };
         let s = if sim { ", sim: true" } else { "" };

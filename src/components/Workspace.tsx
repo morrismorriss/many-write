@@ -298,6 +298,7 @@ function breadcrumb(store: ProjectStore, node: BinderNode): string[] {
 
 function DocTitle({ store, node }: { store: ProjectStore; node: BinderNode }) {
   const [value, setValue] = useState(node.title);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the field follows a rename made elsewhere
   useEffect(() => setValue(node.title), [node.title]);
   return (
     <input

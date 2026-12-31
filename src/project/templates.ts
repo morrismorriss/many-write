@@ -100,6 +100,7 @@ export async function readTemplate(path: string): Promise<TemplatePackage> {
 }
 
 function folderName(name: string): string {
+  // eslint-disable-next-line no-control-regex -- file names cannot hold control characters
   let safe = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").trim().replace(/[. ]+$/g, "").slice(0, 100);
   if (!safe || safe === "." || safe === "..") safe = "Template";
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(safe)) safe += "-project";

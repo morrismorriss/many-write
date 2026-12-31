@@ -37,7 +37,7 @@ fn get(path: &str) -> Result<String, String> {
     let (head, body) = text.split_once("\r\n\r\n").ok_or_else(|| "Zotero sent a malformed answer".to_string())?;
     let status = head.lines().next().unwrap_or_default();
     let code: u16 = status.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
-    if code < 200 || code >= 300 {
+    if !(200..300).contains(&code) {
         return Err(format!("Zotero answered {status}"));
     }
     Ok(body.to_string())

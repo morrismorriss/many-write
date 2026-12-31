@@ -66,6 +66,7 @@ export function Preview({ store, theme, cursor, follow, onJump, onReport }: Prop
   );
 
   // Compile (debounced, one at a time; the newest request wins).
+  // eslint-disable-next-line react-hooks/refs -- always holds the newest render's version; only called from timers
   latest.current = async () => {
     if (busy.current) {
       pending.current = true;
@@ -81,6 +82,7 @@ export function Preview({ store, theme, cursor, follow, onJump, onReport }: Prop
       setShownView(zineView);
       onReport?.(r, g.elements.map((e) => e.id));
       if (r.ok) {
+        // eslint-disable-next-line react-hooks/immutability -- the store is a shared object, not React state
         store.lastTypeset = { report: r, ids: g.elements.map((e) => e.id) };
         setIds(g.elements.map((e) => e.id));
         setGen((x) => x + 1);
@@ -107,10 +109,11 @@ export function Preview({ store, theme, cursor, follow, onJump, onReport }: Prop
     const pages = store.zinePages();
     const i = pages.findIndex((p) => p.id === store.selectedId);
     if (i < 0) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the preview follows the page being edited
     if (zineView === "pages") return setPage(i);
     const side = impose(zineLayout(store.data.settings.zineLayout), pages.length).findIndex((s) => s.slots.some((slot) => slot.page === i));
     if (side >= 0) setPage(side);
-  }, [zine, store.selectedId, zineView, store.data.settings.zineLayout]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [zine, store.selectedId, zineView, store.data.settings.zineLayout]); // eslint-disable-line react-hooks/exhaustive-deps -- only when another page or layout is chosen, so browsing the preview is not undone
 
   const pageCount = report?.ok ? report.pageCount : (report?.pageCount ?? 0);
   const clampedPage = Math.min(page, Math.max(0, (report?.pageCount ?? 1) - 1));
@@ -126,8 +129,9 @@ export function Preview({ store, theme, cursor, follow, onJump, onReport }: Prop
       if (Number(idx) >= cursor.index) break;
     }
     const p = best >= 0 ? report.elementPages[best] : 0;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the preview follows the cursor
     if (p > 0) setPage(p - 1);
-  }, [cursor?.docId, cursor?.index, follow, gen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cursor?.docId, cursor?.index, follow, gen]); // eslint-disable-line react-hooks/exhaustive-deps -- `gen` changes with every new report
 
   // Render the current page to SVG.
   useEffect(() => {

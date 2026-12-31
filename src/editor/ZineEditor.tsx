@@ -210,6 +210,7 @@ export function ZineEditor({ store, docId, header }: Props) {
   const pageRef = useRef<HTMLDivElement>(null);
   const history = useRef<{ undo: Block[][]; redo: Block[][] }>({ undo: [], redo: [] });
   const blocksRef = useRef(blocks);
+  // eslint-disable-next-line react-hooks/refs -- keeps the newest boxes for event handlers
   blocksRef.current = blocks;
 
   useEffect(() => {
@@ -245,6 +246,7 @@ export function ZineEditor({ store, docId, header }: Props) {
 
   // A different page: start fresh.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a different page starts with nothing selected
     setSelected(null);
     setEditing(null);
     history.current = { undo: [], redo: [] };
@@ -819,9 +821,10 @@ function ZineBoxView({
     const sel = window.getSelection();
     sel?.removeAllRanges();
     sel?.addRange(range);
-  }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps -- fills the box when typing starts; doing it again would move the caret
 
   // Text that runs past the bottom of its box is flagged (it prints that way too).
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- measured after every render; setting the same value again stops there
   useLayoutEffect(() => {
     const el = editing ? areaRef.current : textRef.current;
     if (!el || block.type === "image") return setOverflow(false);

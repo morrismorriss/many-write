@@ -125,6 +125,7 @@ export function EmojiPopover({ at, onPick, onClose }: { at: EmojiPoint; onPick: 
   const panel = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<EmojiPoint>(() => place(at));
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- moves with its point before it is painted
   useLayoutEffect(() => setPos(place(at)), [at]);
 
   useEffect(() => {

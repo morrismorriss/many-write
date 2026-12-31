@@ -202,7 +202,11 @@ npm run tauri dev
 The second command runs the desktop app with hot reload. To work in a browser instead, run `npm run dev`. It starts the core on localhost and serves the UI at http://localhost:1420. Both modes run the same Rust code.
 
 ```bash
-npm test && cargo test -p manywrite-core
+npm test && cargo test --workspace
+```
+
+```bash
+npm run lint && cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 ```bash

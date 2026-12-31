@@ -75,6 +75,7 @@ r = await api("export.docx", {
     ],
   },
 });
+ok(r.ok, "book docx fixture written");
 // The core writes "chapter" as its own style; make it a real Heading 1 so the test is a fair Word file.
 // (Our importer also understands Word's built-in heading styles; checked below via styles named "heading 1".)
 const els = [];
