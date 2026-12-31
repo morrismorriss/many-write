@@ -187,6 +187,24 @@ Download an installer from [Releases](../../releases). The builds are not code-s
 - **Windows**: SmartScreen says "Windows protected your PC". Click **More info**, then **Run anyway**.
 - **Linux**: install the `.deb`, or `chmod +x` the AppImage and run it.
 
+### Blank window on Linux?
+
+On some computers, mostly with NVIDIA graphics, the window can open blank or flicker. When the NVIDIA driver is loaded, Many Write works around this by setting `WEBKIT_DISABLE_DMABUF_RENDERER=1` and `__NV_DISABLE_EXPLICIT_SYNC=1` for itself. This can make drawing a little slower.
+
+To turn the workaround off, start the app from a terminal with both set to `0`. Any value you set yourself is left alone.
+
+```bash
+WEBKIT_DISABLE_DMABUF_RENDERER=0 __NV_DISABLE_EXPLICIT_SYNC=0 many-write
+```
+
+If the window is blank and you don't have NVIDIA graphics, try turning it on:
+
+```bash
+WEBKIT_DISABLE_DMABUF_RENDERER=1 many-write
+```
+
+With the AppImage, use its file name (such as `./Many.Write_0.14.0_amd64.AppImage`) instead of `many-write`.
+
 ## Develop
 
 You need Node 22+ and Rust (stable). On Linux you also need the [Tauri system libraries](https://tauri.app/start/prerequisites/).
