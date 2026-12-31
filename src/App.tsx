@@ -4,6 +4,7 @@ import { Welcome } from "./components/Welcome";
 import { Workspace } from "./components/Workspace";
 import { ThemeBuilder } from "./components/ThemeBuilder";
 import { appPaths, fsApi, isTauri, openWindow, pickFile, pickFolder, pickSavePath } from "./lib/backend";
+import { loadEmojiFont } from "./lib/emojiFont";
 import { ImportDialog } from "./components/ImportDialog";
 import { ImportTemplateDialog } from "./components/ImportTemplateDialog";
 import { DonateDialog, donateOnLaunch } from "./components/Donate";
@@ -37,6 +38,12 @@ export function App() {
   const themes = [...BUILT_IN_THEMES, ...custom];
   const theme = themes.find((t) => t.id === settings.theme) ?? BUILT_IN_THEMES[0];
 
+  // Emoji are drawn by the bundled face, on screen and on the page, so the writer
+  // sees the same glyph either way. Loading it can wait; typing does not.
+  useEffect(() => {
+    void loadEmojiFont();
+  }, []);
+
   useEffect(() => {
     void (async () => {
       const [s, c, paths] = await Promise.all([loadSettings(), loadCustomThemes(), appPaths()]);
@@ -54,9 +61,10 @@ export function App() {
       setThemeFolder(`${paths.config}/themes`);
       setReady(true);
       const last = new URLSearchParams(window.location.search).get("project");
+      // eslint-disable-next-line react-hooks/immutability -- runs after the first render, when openProject exists
       if (last) void openProject(last);
     })();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, at launch
 
   useEffect(() => {
     if (!building) applyTheme(theme);

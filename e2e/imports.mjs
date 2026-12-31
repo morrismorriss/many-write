@@ -75,6 +75,7 @@ r = await api("export.docx", {
     ],
   },
 });
+ok(r.ok, "book docx fixture written");
 // The core writes "chapter" as its own style; make it a real Heading 1 so the test is a fair Word file.
 // (Our importer also understands Word's built-in heading styles; checked below via styles named "heading 1".)
 const els = [];
@@ -86,6 +87,13 @@ for (const [k, t] of script) {
 }
 r = await api("export.pdf", { source: src, elements: els, path: path.join(FIX, "PDF Play.pdf") });
 ok(r.ok, "pdf fixture written");
+// A page with no words at all, like a scan: only a picture can be placed.
+r = await api("export.pdf", {
+  source: '#set page(width: 4.25in, height: 5.5in, margin: 0pt)\n#rect(width: 100%, height: 100%, fill: rgb("#cc5566"))\n',
+  elements: [],
+  path: path.join(FIX, "Scan.pdf"),
+});
+ok(r.ok, "picture-only pdf fixture written");
 fs.writeFileSync(path.join(FIX, "Letter.rtf"), String.raw`{\rtf1\ansi{\fonttbl{\f0 Times;}}\f0 Dear Sam,\par I \i really\i0  liked it.\par Yours, Ann\par}`);
 
 // ---- Import each through File > Import
@@ -93,18 +101,20 @@ async function importVia(fixture, expectTemplate, choose = null) {
   await page.goto(URL);
   answer = path.join(FIX, fixture);
   await page.getByTestId("import").click();
-  await page.getByTestId("import-summary").waitFor({ timeout: 10000 });
-  const summary = await page.getByTestId("import-summary").innerText();
-  const dialogue = page.getByTestId("import-dialog");
-  const tmpl = await dialogue.getByTestId("import-template").inputValue();
+  // The welcome screen behind the dialog has a "New from template…" button with a similar id,
+  // so every lookup here is scoped to the dialog.
+  const dialog = page.getByTestId("import-dialog");
+  await dialog.getByTestId("import-summary").waitFor({ timeout: 10000 });
+  const summary = await dialog.getByTestId("import-summary").innerText();
+  const tmpl = await dialog.getByTestId("import-template").inputValue();
   ok(tmpl === expectTemplate, `${fixture}: detected ${tmpl} (${summary.split(".")[0]})`);
-  await page.getByTestId("import-location").fill(OUT);
+  await dialog.getByTestId("import-location").fill(OUT);
   if (choose) {
-    await dialogue.getByTestId("import-template").selectOption(choose);
-    await page.getByTestId("import-title").fill(`${await page.getByTestId("import-title").inputValue()} (${choose})`);
+    await dialog.getByTestId("import-template").selectOption(choose);
+    await dialog.getByTestId("import-title").fill(`${await dialog.getByTestId("import-title").inputValue()} (${choose})`);
   }
-  const title = await page.getByTestId("import-title").inputValue();
-  await page.getByTestId("import-go").click();
+  const title = await dialog.getByTestId("import-title").inputValue();
+  await dialog.getByTestId("import-go").click();
   await page.getByTestId("file-btn").waitFor({ timeout: 10000 });
   await sleep(500);
   return path.join(OUT, title);
@@ -137,6 +147,32 @@ root = await importVia("PDF Play.pdf", "screenplay");
 files = filesUnder(path.join(root, "manuscript"));
 const pdfScene = files.length ? read(path.join(root, "manuscript", files[0])) : "";
 ok(files.length === 2 && pdfScene.includes("ANNA\n(quietly)\nWhere did you put it?") && pdfScene.includes("Rain on the window."), `pdf script rebuilt from text positions (${files})`);
+
+// The same PDF as a zine: each page drawn, then placed on a page of its own.
+root = await importVia("PDF Play.pdf", "screenplay", "zine");
+files = filesUnder(path.join(root, "manuscript"));
+const zinePage = files.length ? read(path.join(root, "manuscript", files[0])) : "";
+const drawn = fs.existsSync(path.join(root, "assets")) ? fs.readdirSync(path.join(root, "assets")).filter((f) => f.endsWith(".svg")) : [];
+ok(files.length === 8, `pdf as zine: eight pages fill one sheet (${files.length})`);
+ok(/<!-- zine image .*w=100 h=100 fit=cover -->/.test(zinePage) && zinePage.includes("](assets/pdf-page-1-"), "pdf as zine: the page is a picture sized to the page");
+ok(drawn.length >= 1 && read(path.join(root, "assets", drawn[0])).includes("<svg"), `pdf as zine: the drawn page is kept in assets (${drawn})`);
+await page.getByTestId("zine-page").first().waitFor({ timeout: 15000 });
+await sleep(3000);
+ok((await page.getByTestId("preview").innerText()).includes("Page 1 of 8") || (await page.getByTestId("page-label").innerText()).includes("1"), "pdf as zine: the page opens in the zine editor");
+
+// A Word file as a zine: its words in one box on the page, blanks to fill the sheet.
+root = await importVia("Essay.docx", "document", "zine");
+files = filesUnder(path.join(root, "manuscript"));
+const wordZine = files.length ? read(path.join(root, "manuscript", files[0])) : "";
+ok(files.length === 8, `word as zine: one boxed page, blanks to fill the sheet (${files.length})`);
+ok(/<!-- zine text x=8 y=8 w=84 h=84/.test(wordZine) && wordZine.includes("Beginnings") && wordZine.includes("It was *late*."), `word as zine: the words sit in a box (${JSON.stringify(wordZine.slice(0, 80))})`);
+
+// A PDF with no text at all still becomes a zine: only Zine is offered.
+root = await importVia("Scan.pdf", "zine");
+files = filesUnder(path.join(root, "manuscript"));
+const scanPage = files.length ? read(path.join(root, "manuscript", files[0])) : "";
+ok(files.length === 8 && /<!-- zine image .*w=100 h=100/.test(scanPage), `a picture-only pdf still makes a zine (${files.length} pages)`);
+ok(fs.readdirSync(path.join(root, "assets")).some((f) => f.endsWith(".svg")), "and its pages are drawn into assets");
 
 root = await importVia("Essay.docx", "document", "book");
 files = filesUnder(path.join(root, "manuscript"));

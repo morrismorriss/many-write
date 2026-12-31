@@ -65,7 +65,7 @@ export function ImportDialog({ path, projectsFolder, onDone, onCancel }: { path:
             <label className="field">
               <span>Format</span>
               <select value={template} onChange={(e) => setTemplate(e.target.value as TemplateId)} data-testid="import-template">
-                {TEMPLATE_ORDER.filter((id) => TEMPLATES[id].mode !== "zine").map((id) => (
+                {TEMPLATE_ORDER.filter((id) => !plan.formats || plan.formats.includes(id)).map((id) => (
                   <option key={id} value={id}>
                     {TEMPLATES[id].name}
                     {id === plan.template ? " (detected)" : ""}
@@ -73,6 +73,13 @@ export function ImportDialog({ path, projectsFolder, onDone, onCancel }: { path:
                 ))}
               </select>
             </label>
+            {template === "zine" && (
+              <p className="muted small-text" data-testid="import-zine-note">
+                {plan.zine
+                  ? "Each page of the PDF becomes a zine page, drawn as a picture you can move, crop and type over. Blank pages fill the sheet."
+                  : "The words go onto each zine page as one box you can move, resize and type over."}
+              </p>
+            )}
             <label className="field">
               <span>Author</span>
               <input value={author} onChange={(e) => setAuthor(e.target.value)} />

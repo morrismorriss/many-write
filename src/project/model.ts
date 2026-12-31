@@ -277,7 +277,7 @@ export function isSafeId(id: unknown): id is string {
 export function desiredName(node: BinderNode, index: number, numbered: boolean, taken: Set<string>): string {
   const ext = node.kind === "doc" ? ".md" : "";
   const prefix = numbered ? `${String(index + 1).padStart(2, "0")}-` : "";
-  let base = `${prefix}${slugify(node.title)}`;
+  const base = `${prefix}${slugify(node.title)}`;
   let name = base + ext;
   let k = 2;
   while (taken.has(name.toLowerCase())) name = `${base}-${k++}${ext}`;

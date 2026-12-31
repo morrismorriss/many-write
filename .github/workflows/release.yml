@@ -7,7 +7,28 @@ on:
   workflow_dispatch:
 
 jobs:
+  # That version's section of CHANGELOG.md, with the install notes underneath.
+  # Stops here, before any building, if the version has no section.
+  notes:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    outputs:
+      body: ${{ steps.notes.outputs.body }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - id: notes
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          node scripts/release-notes.mjs "$REF_NAME" > notes.md
+          cat notes.md
+          { echo "body<<END_OF_RELEASE_NOTES"; cat notes.md; echo "END_OF_RELEASE_NOTES"; } >> "$GITHUB_OUTPUT"
+
   build:
+    needs: notes
     permissions:
       contents: write
     strategy:
@@ -41,6 +62,6 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Many Write ${{ github.ref_name }}
-          releaseBody: See the README for install notes (the builds are not yet code-signed).
+          releaseBody: ${{ needs.notes.outputs.body }}
           releaseDraft: true
           args: ${{ matrix.args }}

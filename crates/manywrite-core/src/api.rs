@@ -210,6 +210,12 @@ impl Core {
                     .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
                 Ok(serde_json::to_value(import::pdf(bytes)?).unwrap())
             }
+            "import.pdfPages" => {
+                let path = path_arg(args, "path")?;
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+                Ok(serde_json::to_value(import::pdf_pages(bytes)?).unwrap())
+            }
             "import.rtf" => {
                 let path = path_arg(args, "path")?;
                 let bytes = std::fs::read(&path)

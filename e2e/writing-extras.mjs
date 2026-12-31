@@ -44,7 +44,8 @@ async function newProject(template, title, author, extra) {
   await page.getByLabel("Author").fill(author);
   await page.getByTestId("new-location").fill(DIR);
   await page.getByTestId("create-project").click();
-  await editor.waitFor();
+  // Zines open in the box editor, everything else in the text editor.
+  await page.locator('[data-testid="editor"], [data-testid="zine-page"]').first().waitFor({ timeout: 15000 });
   return path.join(DIR, title);
 }
 
@@ -177,6 +178,45 @@ await type("On my way");
 await sleep(2500);
 const docFile = fs.readdirSync(path.join(root, "manuscript"))[0];
 ok(fs.readFileSync(path.join(root, "manuscript", docFile), "utf8").includes("> [!text-right] On my way"), "documents have text bubbles too");
+
+// ---- Emoji from the slash menu, in a book and in a zine box
+root = await newProject("book", "Emoji Book", "Sam Writer");
+ok(await page.evaluate(() => [...document.fonts].some((f) => f.family.includes("MW Emoji") && f.status === "loaded")), "the bundled emoji face is loaded into the editor");
+const stack = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="editor"]')).fontFamily);
+ok(stack.includes("MW Emoji"), `the editor draws emoji from the bundled face (${stack})`);
+await editor.click();
+await type("A note about lunch.");
+await page.keyboard.press("Enter");
+await type("/emoji");
+await page.keyboard.press("Enter");
+await page.getByTestId("emoji-picker").waitFor({ timeout: 5000 });
+ok(true, "/emoji opens the emoji picker");
+await page.getByTestId("emoji-search").fill("pizza");
+await page.keyboard.press("Enter");
+await sleep(1500);
+const emojiFile = fs.readdirSync(path.join(root, "manuscript"))[0];
+ok(fs.readFileSync(path.join(root, "manuscript", emojiFile), "utf8").includes("🍕"), "the chosen emoji is written into the page");
+await type(" /emoji");
+await page.keyboard.press("Enter");
+await page.getByTestId("emoji-picker").waitFor({ timeout: 5000 });
+ok(await page.getByText("Recent", { exact: true }).isVisible(), "the picker offers the emoji picked before");
+await page.keyboard.press("Escape");
+await page.screenshot({ path: path.join(SHOTS, "emoji-picker.png") });
+
+root = await newProject("zine", "Emoji Zine", "Sam Writer");
+const zinePageEl = page.getByTestId("zine-page").first();
+await zinePageEl.waitFor({ timeout: 10000 });
+await zinePageEl.dblclick();
+const box = page.getByTestId("zine-textarea");
+await box.waitFor({ timeout: 5000 });
+await box.click();
+await type("/emoji");
+await page.getByTestId("emoji-picker").waitFor({ timeout: 5000 });
+await page.getByTestId("emoji-search").fill("coffee");
+await page.keyboard.press("Enter");
+await sleep(1500);
+const zineFile = fs.readdirSync(path.join(root, "manuscript"))[0];
+ok(fs.readFileSync(path.join(root, "manuscript", zineFile), "utf8").includes("☕"), "a zine text box takes an emoji typed as /emoji");
 
 // ---- Theme with a background picture
 const bg = path.join(SHOTS, "bg-source.png");

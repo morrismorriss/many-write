@@ -283,6 +283,7 @@ export function ProjectSettingsDialog({ store, onClose }: { store: ProjectStore;
   const [breakImage, setBreakImage] = useState<string | undefined>(d.settings.sceneBreakImage);
   const [breakPreview, setBreakPreview] = useState<string | null>(null);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the old picture must not show while the new one loads
     setBreakPreview(null);
     if (breakImage) void imageUrl(store.abs(breakImage)).then(setBreakPreview, () => setBreakPreview(null));
   }, [store, breakImage]);
@@ -304,6 +305,14 @@ export function ProjectSettingsDialog({ store, onClose }: { store: ProjectStore;
   const zine = store.template.mode === "zine";
   const [zineLayoutId, setZineLayoutId] = useState<ZineLayout>(zineLayout(d.settings.zineLayout).id);
   const [zineGuides, setZineGuides] = useState(d.settings.zineGuides !== false);
+  const save = async () => {
+    const essaySettings = essay ? { essayStyle, notePlacement, instructor, course, date } : {};
+    const bookSettings = book ? { sceneBreak: sceneBreak === "image" && !breakImage ? ("asterisks" as const) : sceneBreak, sceneBreakImage: breakImage } : {};
+    const scriptSettings = script ? { sceneNewPage, autoContd } : {};
+    const zineSettings = zine ? { zineLayout: zineLayoutId, zineGuides } : {};
+    await store.updateMeta({ title: title.trim() || "Untitled", subtitle: subtitle.trim(), author, contact, settings: { titlePage, paper, ...essaySettings, ...bookSettings, ...scriptSettings, ...zineSettings } });
+    onClose();
+  };
   // Every format: a title page typed like any other page, which replaces the automatic one.
   const typeTitlePage = !store.single && (
     <button
@@ -318,14 +327,6 @@ export function ProjectSettingsDialog({ store, onClose }: { store: ProjectStore;
       Type the title page yourself…
     </button>
   );
-  const save = async () => {
-    const essaySettings = essay ? { essayStyle, notePlacement, instructor, course, date } : {};
-    const bookSettings = book ? { sceneBreak: sceneBreak === "image" && !breakImage ? ("asterisks" as const) : sceneBreak, sceneBreakImage: breakImage } : {};
-    const scriptSettings = script ? { sceneNewPage, autoContd } : {};
-    const zineSettings = zine ? { zineLayout: zineLayoutId, zineGuides } : {};
-    await store.updateMeta({ title: title.trim() || "Untitled", subtitle: subtitle.trim(), author, contact, settings: { titlePage, paper, ...essaySettings, ...bookSettings, ...scriptSettings, ...zineSettings } });
-    onClose();
-  };
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal small" role="dialog" aria-label="Project settings">

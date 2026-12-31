@@ -21,6 +21,8 @@ import {
   type ZineFont,
 } from "../formats/zine";
 import { ChevronLeft, ChevronRight, Trash } from "../components/icons";
+import { EmojiPopover, type EmojiPoint } from "../components/EmojiPicker";
+import { loadEmojiFont } from "../lib/emojiFont";
 
 interface Props {
   store: ProjectStore;
@@ -49,8 +51,10 @@ function loadZineFonts(): Promise<void> {
   if (fontsLoading) return fontsLoading;
   const faces: { css: string; family: string; bold: boolean; italic: boolean }[] = [];
   for (const f of Object.values(ZINE_FONTS)) for (const bold of [false, true]) for (const italic of [false, true]) faces.push({ css: f.cssFamily, family: f.typst, bold, italic });
-  fontsLoading = Promise.all(
-    faces.map(async (f) => {
+  // Emoji are drawn in the same face they print in, so a line wraps where it will on the page.
+  fontsLoading = Promise.all([
+    loadEmojiFont(),
+    ...faces.map(async (f) => {
       try {
         const b64 = await call<string>("typst.font", { family: f.family, bold: f.bold, italic: f.italic });
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -61,7 +65,7 @@ function loadZineFonts(): Promise<void> {
         /* the fallback fonts in ZINE_FONTS.css are close enough to work with */
       }
     }),
-  ).then(() => undefined);
+  ]).then(() => undefined);
   return fontsLoading;
 }
 
@@ -159,11 +163,35 @@ function naturalAspect(url: string): Promise<number> {
 
 const isImageFile = (f: File) => /^image\/(png|jpe?g|gif|webp|svg\+xml)$/.test(f.type) || /\.(png|jpe?g|gif|webp|svg)$/i.test(f.name);
 
+/**
+ * "/emoji" just typed in a text box, with the caret after it: take those six
+ * characters back out and say so. Every other editor gets this from the "/"
+ * block menu; a zine box has no menu, so the word itself is the command.
+ */
+function typingEmoji(el: HTMLElement): boolean {
+  if (!/\/emoji$/i.test(el.textContent ?? "")) return false;
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return false;
+  const range = sel.getRangeAt(0);
+  if (!el.contains(range.endContainer) || range.endOffset < 6) return false;
+  const cut = range.cloneRange();
+  try {
+    cut.setStart(range.endContainer, range.endOffset - 6);
+  } catch {
+    return false;
+  }
+  sel.removeAllRanges();
+  sel.addRange(cut);
+  document.execCommand("delete");
+  return true;
+}
+
 // ------------------------------------------------------------------- editor
 
 export function ZineEditor({ store, docId, header }: Props) {
   useStore(store);
   const layout = zineLayout(store.data.settings.zineLayout);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only new each time while the page has no document; the effect below checks the revision first
   const blocks = store.docState(docId)?.blocks ?? [];
   const pages = store.zinePages();
   const pageIndex = pages.findIndex((p) => p.id === docId);
@@ -175,10 +203,14 @@ export function ZineEditor({ store, docId, header }: Props) {
   const [dropping, setDropping] = useState(false);
   /** While typing in a box: which marks the selection has, for the toolbar. */
   const [caretMarks, setCaretMarks] = useState<Record<Mark, boolean>>({ bold: false, italic: false, underline: false });
+  const [emojiAt, setEmojiAt] = useState<EmojiPoint | null>(null);
+  /** Where the caret was in the text box when the emoji picker opened. */
+  const savedRange = useRef<Range | null>(null);
   const [, setFontsReady] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const blocksRef = useRef(blocks);
+  // eslint-disable-next-line react-hooks/refs -- keeps the newest boxes for event handlers
   blocksRef.current = blocks;
   const externalRev = useRef(store.docState(docId)?.externalRev ?? 0);
 
@@ -215,6 +247,7 @@ export function ZineEditor({ store, docId, header }: Props) {
 
   // A different page: start fresh.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a different page starts with nothing selected
     setSelected(null);
     setEditing(null);
   }, [docId]);
@@ -276,6 +309,53 @@ export function ZineEditor({ store, docId, header }: Props) {
     commit(next);
     setSelected(next.length - 1);
     setEditing(edit ? next.length - 1 : null);
+  };
+
+  /** Stop typing in a box; one that was never filled in goes away. */
+  const endEditing = () => {
+    const i = editing;
+    setEditing(null);
+    if (i === null) return;
+    const cur = blocksRef.current[i];
+    if (cur && cur.type !== "image" && !textOf(cur).trim()) {
+      commit(blocksRef.current.filter((_, k) => k !== i), false);
+      setSelected(null);
+    }
+  };
+
+  /** Open the emoji picker at a point on the screen (under the caret), remembering the caret. */
+  const openEmoji = (at?: EmojiPoint) => {
+    const sel = window.getSelection();
+    savedRange.current = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null;
+    setEmojiAt(at ?? { top: 80, left: 40 });
+  };
+
+  /** The picker was closed without a choice: if focus never came back to the box, typing is over. */
+  const closeEmoji = () => {
+    setEmojiAt(null);
+    const area = pageRef.current?.querySelector<HTMLElement>('[data-testid="zine-textarea"]');
+    if (!area || document.activeElement !== area) endEditing();
+  };
+
+  /** Put an emoji at the caret in the text box being typed in, or at the end of the selected box. */
+  const insertEmojiHere = (emoji: string) => {
+    setEmojiAt(null);
+    if (editing !== null) {
+      const area = pageRef.current?.querySelector<HTMLElement>('[data-testid="zine-textarea"]');
+      area?.focus();
+      const sel = window.getSelection();
+      if (savedRange.current && sel) {
+        sel.removeAllRanges();
+        sel.addRange(savedRange.current);
+      }
+      document.execCommand("insertText", false, emoji);
+      return;
+    }
+    if (selected === null) return;
+    const b = blocksRef.current[selected];
+    if (!b || b.type === "image") return;
+    const runs = mergeRuns([...b.runs, { text: emoji }]);
+    commit(blocksRef.current.map((x, k) => (k === selected ? { ...x, runs } : x)));
   };
 
   const addImageFrom = async (source: { name: string; path?: string; data?: string }, at?: { x: number; y: number }) => {
@@ -636,19 +716,13 @@ export function ZineEditor({ store, docId, header }: Props) {
                     setEditing(i);
                   }
                 }}
+                onEmoji={openEmoji}
+                holdEditing={emojiAt !== null}
                 onText={(runs, first) => {
                   const next = blocksRef.current.map((x, k) => (k === i ? { ...x, runs } : x));
                   commit(next, first);
                 }}
-                onDoneEditing={() => {
-                  setEditing(null);
-                  // An empty text box that was never typed in goes away.
-                  const cur = blocksRef.current[i];
-                  if (cur && cur.type !== "image" && !textOf(cur).trim()) {
-                    commit(blocksRef.current.filter((_, k) => k !== i), false);
-                    setSelected(null);
-                  }
-                }}
+                onDoneEditing={endEditing}
               />
             ) : null,
           )}
@@ -672,6 +746,7 @@ export function ZineEditor({ store, docId, header }: Props) {
       <div className="zine-foot">
         Drag to move · corners resize · the dot on top rotates · double-click to type · {MOD}D duplicates · {MOD}Z undoes · Alt while dragging turns off snapping
       </div>
+      {emojiAt && <EmojiPopover at={emojiAt} onClose={closeEmoji} onPick={insertEmojiHere} />}
     </div>
   );
 }
@@ -687,6 +762,8 @@ function ZineBoxView({
   editing,
   onPointerDown,
   onEdit,
+  onEmoji,
+  holdEditing,
   onText,
   onDoneEditing,
 }: {
@@ -698,6 +775,10 @@ function ZineBoxView({
   editing: boolean;
   onPointerDown: (e: React.PointerEvent, handle?: Handle) => void;
   onEdit: () => void;
+  /** "/emoji" was typed: open the picker under the caret. */
+  onEmoji: (at: EmojiPoint) => void;
+  /** The picker has the focus, so losing it here is not the end of typing. */
+  holdEditing?: boolean;
   onText: (runs: Run[], first: boolean) => void;
   onDoneEditing: () => void;
 }) {
@@ -734,9 +815,10 @@ function ZineBoxView({
     const sel = window.getSelection();
     sel?.removeAllRanges();
     sel?.addRange(range);
-  }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps -- fills the box when typing starts; doing it again would move the caret
 
   // Text that runs past the bottom of its box is flagged (it prints that way too).
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- measured after every render; setting the same value again stops there
   useLayoutEffect(() => {
     const el = editing ? areaRef.current : textRef.current;
     if (!el || block.type === "image") return setOverflow(false);
@@ -796,7 +878,13 @@ function ZineBoxView({
           data-placeholder="Type here"
           data-testid="zine-textarea"
           onInput={(e) => {
-            onText(domToRuns(e.currentTarget), !typed.current);
+            const el = e.currentTarget;
+            if (typingEmoji(el)) {
+              const sel = window.getSelection();
+              const r = sel && sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
+              onEmoji(r && (r.width || r.height) ? { top: r.bottom + 4, left: r.left } : { top: 80, left: 40 });
+            }
+            onText(domToRuns(el), !typed.current);
             typed.current = true;
           }}
           onKeyDown={(e) => {
@@ -817,7 +905,9 @@ function ZineBoxView({
             e.preventDefault();
             document.execCommand("insertText", false, e.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n"));
           }}
-          onBlur={onDoneEditing}
+          onBlur={() => {
+            if (!holdEditing) onDoneEditing();
+          }}
         />
       ) : (
         <div key="shown" ref={textRef} className={text ? "zine-text" : "zine-text placeholder"} style={textStyle}>

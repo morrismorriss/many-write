@@ -2,6 +2,9 @@
 // file only connects it to the window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod linux_graphics;
+
 use std::sync::Arc;
 
 use manywrite_core::Core;
@@ -38,7 +41,11 @@ fn reveal(path: String) -> Result<(), String> {
     let program = "explorer";
     #[cfg(all(unix, not(target_os = "macos")))]
     let program = "xdg-open";
-    std::process::Command::new(program).arg(target).spawn().map(|_| ()).map_err(|e| e.to_string())
+    let mut cmd = std::process::Command::new(program);
+    cmd.arg(target);
+    #[cfg(target_os = "linux")]
+    linux_graphics::leave_out_of(&mut cmd);
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Open a web address (a link clicked in the editor) in the default browser.
@@ -67,6 +74,8 @@ fn open_url(url: String) -> Result<(), String> {
         c.arg(&url);
         c
     };
+    #[cfg(target_os = "linux")]
+    linux_graphics::leave_out_of(&mut cmd);
     cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
@@ -90,6 +99,10 @@ fn enable_spellcheck(app: &tauri::App) {
 fn enable_spellcheck(_app: &tauri::App) {}
 
 fn main() {
+    // Before anything else, while this is the only thread.
+    #[cfg(target_os = "linux")]
+    linux_graphics::apply();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {

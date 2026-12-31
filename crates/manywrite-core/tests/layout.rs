@@ -488,7 +488,7 @@ fn sim_source(header: &str, direction: &str) -> (String, Vec<ElementSpan>) {
     let say = |n: usize| words.split(' ').cycle().take(n).collect::<Vec<_>>().join(" ");
     let mut src = String::from(header);
     let mut els = Vec::new();
-    let mut push = |src: &mut String, els: &mut Vec<ElementSpan>, kind: &str, prev: &str, text: String, sim: bool| {
+    let push = |src: &mut String, els: &mut Vec<ElementSpan>, kind: &str, prev: &str, text: String, sim: bool| {
         let start = src.len();
         let p = if prev == "none" { "none".to_string() } else { format!("\"{prev}\"") };
         let s = if sim { ", sim: true" } else { "" };
@@ -528,4 +528,17 @@ fn simultaneous_rows_have_no_orphans_or_stranded_cues() {
         assert!(report.page_count > 5, "{tmpl} pages: {}", report.page_count);
         assert!(report.issues.is_empty(), "{tmpl} issues: {:#?}", report.issues);
     }
+}
+
+#[test]
+fn emoji_print_from_the_bundled_face() {
+    // Every bundled format sets its own font; emoji must still be drawn, from Noto Emoji.
+    let mut engine = Engine::new();
+    let src = "#set page(width: 6in, height: 4in)\n#set text(size: 14pt)\nA note about lunch 😀 ☕ and a heart ❤ plus a book 📖 ✨\n";
+    let report = engine.compile(src, &[]);
+    assert!(report.ok, "emoji failed to typeset: {:?}", report.errors);
+    let pdf = engine.pdf().unwrap();
+    let lines = manywrite_core::import::pdf(pdf).unwrap();
+    let text = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
+    assert!(text.contains("😀") && text.contains("☕") && text.contains("❤"), "{text:?}");
 }

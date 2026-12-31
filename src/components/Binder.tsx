@@ -100,6 +100,7 @@ export function Binder({ store }: { store: ProjectStore }) {
   // Opening a document some other way (a new scene, search…) starts a fresh selection.
   useEffect(() => {
     const id = store.selectedId;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the selection follows the document that is open
     setPicked((p) => (id && p.has(id) ? p : new Set(id ? [id] : [])));
   }, [store.selectedId]);
   const [drop, setDrop] = useState<{ id: string; pos: DropPos } | null>(null);
