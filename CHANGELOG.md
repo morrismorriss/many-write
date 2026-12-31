@@ -12,6 +12,20 @@ What's new in Many Write, newest version first.
 ### Fixed
 
 - Linux: a workaround for the blank or flickering window on computers with NVIDIA graphics. The README says how to turn it off.
+- Notes typed while the app was saving or checking the notes file could be lost. The same could happen to a scene when another device changed the project, or while you were choosing between two versions.
+- A failed save of your notes now shows a message instead of passing silently.
+- Importing a document never writes over files in a folder that already has the same name.
+- If `goals.json` or `production.json` is damaged, a copy goes to `.trash` before a new one is written.
+- Today's word count is saved when you close a project.
+- Underlining now survives reopening when it ends in punctuation, covers part of a word or has accented letters. So do bold and italic side by side.
+- A line break (Shift+Enter) in a heading or list item no longer splits it in two when you reopen the file. In scene headings, transitions and picture captions it becomes a space.
+- Text between two dividers at the top of a document no longer disappears.
+- Lists and tables from other apps keep their lines in books, essays and articles.
+- Character names that start with a symbol, like "#1 FAN", stay character names.
+- Find and replace no longer removes footnotes.
+- Fountain import keeps an opening "FADE IN:" and leaves out page-break marks.
+- Text files from older programs keep their accents and curly quotes. They are saved as UTF-8.
+- Two items with the same name can be deleted one right after the other.
 
 ## [0.14.0] - 2026-12-26
 

@@ -136,6 +136,12 @@ export function slugify(title: string): string {
   return s || "untitled";
 }
 
+/** The folder a new project called `title` goes in: one plain name, never "." or "..". */
+export function projectFolderName(title: string, fallback: string): string {
+  const name = title.replace(/[\\/:*?"<>|]+/g, "-").trim();
+  return /^\.*$/.test(name) ? fallback : name;
+}
+
 /** "02-the-kitchen.md" -> "The kitchen" */
 export function titleFromFile(name: string): string {
   const base = name.replace(/\.md$/i, "").replace(/^\d+[-_. ]+/, "").replace(/[-_]+/g, " ").trim();
