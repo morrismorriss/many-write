@@ -67,6 +67,10 @@ export function replaceRange(runs: Run[], from: number, to: number, replacement:
       out.push(r);
       continue;
     }
+    if (r.note) {
+      out.push(r); // a footnote mark inside the match stays
+      continue;
+    }
     const keepBefore = r.text.slice(0, Math.max(0, from - start));
     const keepAfter = r.text.slice(Math.max(0, to - start));
     if (keepBefore) out.push({ ...r, text: keepBefore });
@@ -80,9 +84,9 @@ export function replaceRange(runs: Run[], from: number, to: number, replacement:
   // Merge neighbours with the same formatting.
   const merged: Run[] = [];
   for (const r of out) {
-    if (!r.text) continue;
+    if (!r.text && !r.note) continue;
     const last = merged[merged.length - 1];
-    if (last && !!last.bold === !!r.bold && !!last.italic === !!r.italic && !!last.underline === !!r.underline) last.text += r.text;
+    if (last && !last.note && !r.note && !!last.bold === !!r.bold && !!last.italic === !!r.italic && !!last.underline === !!r.underline) last.text += r.text;
     else merged.push({ ...r });
   }
   return merged;

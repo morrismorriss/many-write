@@ -93,7 +93,10 @@ export function plainBlock(type: ElementType, text: string): Block {
 
 // ------------------------------------------------------------------ inline
 
-const ESCAPABLE = /[\\*_]/g;
+const ESCAPABLE = /[\\*_]|<(?=\/?u>)/g;
+const WORD = /[\p{L}\p{N}_]/u;
+/** A letter outside the basic plane is two code units; either half counts as part of a word. */
+const isWord = (c: string | undefined) => !!c && (WORD.test(c) || /[\ud800-\udfff]/.test(c));
 
 /**
  * Spaces at either end of an underlined stretch are not underlined, so "word "
@@ -129,39 +132,79 @@ export function underlineEdgesOutside(runs: Run[]): Run[] {
   return out;
 }
 
-export function serializeRuns(runs: Run[], { marks = true, notes }: { marks?: boolean; notes?: Map<string, number> } = {}): string {
-  let out = "";
+/** Runs cut into words and the spaces at their edges, so no marker ever sits next to a space. */
+function markPieces(runs: Run[]): Run[] {
+  const pieces: Run[] = [];
   for (const r of runs) {
-    if (r.note) {
-      const n = notes?.get(r.note);
-      out += `[^${n ?? r.note}]`;
-      continue;
-    }
-    const t = r.text.replace(ESCAPABLE, (m) => "\\" + m);
-    if (!marks || !t) {
-      out += t;
-      continue;
-    }
-    // Keep surrounding spaces outside the markers so `*word*` stays valid markdown.
-    const lead = t.match(/^\s*/)![0];
-    const trail = t.slice(lead.length).match(/\s*$/)![0];
-    let core = t.slice(lead.length, t.length - trail.length);
-    if (!core) {
-      out += t;
-      continue;
-    }
-    if (r.underline) core = `_${core}_`;
-    if (r.italic) core = `*${core}*`;
-    if (r.bold) core = `**${core}**`;
-    out += lead + core + trail;
+    if (r.note) pieces.push(r);
+    else for (const text of r.text.match(/^\s+|\S(?:[\s\S]*\S)?|\s+$/g) ?? []) pieces.push({ ...r, text });
   }
-  return out;
+  // A space keeps a mark only when the words on both sides have it; a note mark is never underlined.
+  const edge = (r: Run) => !!r.note || !r.text.trim();
+  return pieces.map((r, i) => {
+    if (!edge(r)) return r;
+    const before = pieces.slice(0, i).reverse().find((x) => !edge(x));
+    const after = pieces.slice(i + 1).find((x) => !edge(x));
+    const both = (m: "bold" | "italic" | "underline") => !!before?.[m] && !!after?.[m] && (!!r.note || !!r[m]);
+    return { text: r.text, note: r.note, bold: both("bold"), italic: both("italic"), underline: !r.note && both("underline") };
+  });
 }
 
-/** Parse `*italic*`, `**bold**`, `_underline_`, `[^1]` notes and backslash escapes. */
+/**
+ * Runs as markdown. A marker is written only where a style starts or stops, so
+ * neighbouring styles never pile up into stars that read back as something else.
+ * Underline is `_like this_`; where that would not read as underline (part of a
+ * word, or a stretch that also changes to bold or italic) it is `<u>like this</u>`.
+ */
+export function serializeRuns(runs: Run[], { marks = true, notes }: { marks?: boolean; notes?: Map<string, number> } = {}): string {
+  const source = (r: Run) => (r.note ? `[^${notes?.get(r.note) ?? r.note}]` : r.text.replace(ESCAPABLE, (m) => "\\" + m));
+  if (!marks) return runs.map(source).join("");
+  const pieces = markPieces(runs);
+  const stars = (a: Run | undefined, b: Run | undefined) => (!!a?.bold !== !!b?.bold ? "**" : "") + (!!a?.italic !== !!b?.italic ? "*" : "");
+  let out = "";
+  let closeWith = "";
+  pieces.forEach((r, i) => {
+    const prev = pieces[i - 1];
+    if (closeWith && !r.underline) {
+      out += closeWith;
+      closeWith = "";
+    }
+    out += stars(prev, r);
+    if (r.underline && !closeWith) {
+      let j = i;
+      let plain = true;
+      while (pieces[j + 1]?.underline) if (stars(pieces[j], pieces[++j])) plain = false;
+      const next = pieces[j + 1];
+      const after = stars(pieces[j], next) || (next ? source(next) : "");
+      plain &&= !isWord(out.at(-1)) && !isWord(after[0]);
+      out += plain ? "_" : "<u>";
+      closeWith = plain ? "_" : "</u>";
+    }
+    out += source(r);
+  });
+  return out + closeWith + stars(pieces[pieces.length - 1], undefined);
+}
+
+/** Runs cut at their line breaks, for formats where every line stands alone. */
+function runLines(runs: Run[]): Run[][] {
+  const lines: Run[][] = [[]];
+  for (const r of runs) {
+    r.text.split("\n").forEach((text, k) => {
+      if (k) lines.push([]);
+      if (text || r.note) lines[lines.length - 1].push({ ...r, text });
+    });
+  }
+  return lines;
+}
+
+/** Line breaks as spaces, for elements that are always one line. */
+const oneLine = (runs: Run[]): Run[] => runs.map((r) => ({ ...r, text: r.text.replace(/\s*\n\s*/g, " ") }));
+
+/** Parse `*italic*`, `**bold**`, `_underline_` (or `<u>underline</u>`), `[^1]` notes and backslash escapes. */
 export function parseInline(src: string, { notes = false }: { notes?: boolean } = {}): Run[] {
   const runs: Run[] = [];
   const state = { bold: false, italic: false, underline: false };
+  let tagged = false; // the open underline came from "<u>", so only "</u>" ends it
   let buf = "";
   const flush = () => {
     if (!buf) return;
@@ -179,19 +222,28 @@ export function parseInline(src: string, { notes = false }: { notes?: boolean } 
   };
   // A marker only toggles when it has a matching partner later on, so a lone
   // asterisk typed in another editor stays literal.
-  const hasClosing = (marker: string, from: number) => {
+  const hasClosing = (marker: "*" | "**" | "_", from: number) => {
     for (let j = from; j < src.length; j++) {
       if (src[j] === "\\") {
         j++;
-        continue;
+      } else if (marker === "_") {
+        if (src[j] === "_" && closesUnderline(j)) return true;
+      } else if (src[j] === "*") {
+        let n = 1;
+        while (src[j + n] === "*") n++;
+        // Stars in a row: an odd number holds a "*", two or more hold a "**".
+        if (marker === "*" ? n % 2 === 1 : n >= 2) return true;
+        j += n - 1;
       }
-      if (src.startsWith(marker, j) && (marker !== "*" || src[j + 1] !== "*") && (marker !== "*" || src[j - 1] !== "*")) return true;
     }
     return false;
   };
+  const solid = (c: string | undefined) => !!c && /\S/.test(c);
+  // Underscores inside words (snake_case) and rows of them (____) are literal.
+  const closesUnderline = (j: number) => solid(src[j - 1]) && !isWord(src[j + 1]);
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
-    if (c === "\\" && i + 1 < src.length && /[\\*_`#>@!()[\].+&~-]/.test(src[i + 1])) {
+    if (c === "\\" && i + 1 < src.length && /[\\*_`#<>@!()[\].+&~-]/.test(src[i + 1])) {
       buf += src[++i];
       continue;
     }
@@ -205,39 +257,46 @@ export function parseInline(src: string, { notes = false }: { notes?: boolean } 
         continue;
       }
     }
-    // `***both***`: bold and italic open (or close) together.
+    // Three stars: bold and italic both change here.
     if (c === "*" && src[i + 1] === "*" && src[i + 2] === "*" && src[i + 3] !== "*") {
-      const closing = state.bold && state.italic;
-      if (closing || (!state.bold && !state.italic && src.indexOf("***", i + 3) > i + 3)) {
+      const both =
+        state.bold === state.italic
+          ? state.bold || (solid(src[i + 3]) && hasClosing("**", i + 3) && hasClosing("*", i + 3))
+          : hasClosing(state.bold ? "*" : "**", i + 3);
+      if (both) {
         flush();
-        state.bold = !closing;
-        state.italic = !closing;
+        state.bold = !state.bold;
+        state.italic = !state.italic;
         i += 2;
         continue;
       }
     }
     if (c === "*" && src[i + 1] === "*") {
-      if (state.bold || hasClosing("**", i + 2)) {
+      if (state.bold || (solid(src[i + 2]) && hasClosing("**", i + 2))) {
         flush();
         state.bold = !state.bold;
         i++;
         continue;
       }
     } else if (c === "*") {
-      if (state.italic || hasClosing("*", i + 1)) {
+      if (state.italic || (solid(src[i + 1]) && hasClosing("*", i + 1))) {
         flush();
         state.italic = !state.italic;
         continue;
       }
-    } else if (c === "_") {
-      // Underscores inside words (snake_case) are literal.
-      const prevWord = /\w/.test(src[i - 1] ?? "");
-      const nextWord = /\w/.test(src[i + 1] ?? "");
-      const opening = !state.underline && !prevWord && nextWord && hasClosing("_", i + 1);
-      const closing = state.underline && prevWord && !nextWord;
-      if (opening || closing) {
+    } else if (c === "_" && !tagged) {
+      const opening = !state.underline && !isWord(src[i - 1]) && solid(src[i + 1]) && src[i + 1] !== "_" && hasClosing("_", i + 1);
+      if (opening || (state.underline && closesUnderline(i))) {
         flush();
         state.underline = !state.underline;
+        continue;
+      }
+    } else if (c === "<") {
+      const opening = !state.underline && src.startsWith("<u>", i) && src.includes("</u>", i + 3);
+      if (opening || (tagged && src.startsWith("</u>", i))) {
+        flush();
+        state.underline = tagged = opening;
+        i += opening ? 2 : 3;
         continue;
       }
     }
@@ -253,6 +312,9 @@ function splitFrontMatter(text: string): [string | null, string] {
   if (!text.startsWith("---\n") && !text.startsWith("---\r\n")) return [null, text];
   const end = text.indexOf("\n---", 3);
   if (end < 0) return [null, text];
+  // A divider, a blank line and ordinary text is the writer's own page, not file settings ("key: value").
+  const inside = text.slice(text.indexOf("\n") + 1, end + 1);
+  if (/^\s*\n/.test(inside) && !/^\s*[\w-]+:/.test(inside)) return [null, text];
   const after = text.indexOf("\n", end + 4);
   const fm = after < 0 ? text : text.slice(0, after + 1);
   return [fm, after < 0 ? "" : text.slice(after + 1)];
@@ -386,9 +448,8 @@ function needsForcing(text: string): boolean {
 
 /** A lyric block as "~" lines; a line break inside it (Shift-Enter) is another sung line. */
 function lyricLines(b: Block): string[] {
-  return serializeRuns(b.runs)
-    .split("\n")
-    .map((l) => l.trim())
+  return runLines(b.runs)
+    .map((l) => serializeRuns(l).trim())
     .filter(Boolean)
     .map((l) => "~" + (l.startsWith("~") ? "\\" : "") + l);
 }
@@ -402,10 +463,10 @@ export function serializeScript(doc: ParsedDoc, actionType: ElementType = "direc
     if (!text && b.type !== "character") continue;
     switch (b.type) {
       case "scene_heading":
-        groups.push(`## ${serializeRuns(b.runs).trim()}`);
+        groups.push(`## ${serializeRuns(oneLine(b.runs)).trim()}`);
         break;
       case "transition":
-        groups.push(`> ${text.toUpperCase()}`);
+        groups.push(`> ${text.toUpperCase().replace(/\s*\n\s*/g, " ")}`);
         break;
       case "character": {
         if (!text) continue;
@@ -420,8 +481,8 @@ export function serializeScript(doc: ParsedDoc, actionType: ElementType = "direc
             lines.push(/^\(.*\)$/.test(t) ? t : `(${t.replace(/^\(|\)$/g, "")})`);
           } else {
             // A dialogue line that looks like a parenthetical stays dialogue via escape.
-            for (let d of serializeRuns(bs[j].runs).trim().split("\n")) {
-              d = d.trim();
+            for (const l of runLines(bs[j].runs)) {
+              let d = serializeRuns(l).trim();
               if (!d) continue;
               if (/^\(.*\)$/.test(d) || d.startsWith("~")) d = "\\" + d;
               lines.push(d);
@@ -432,13 +493,14 @@ export function serializeScript(doc: ParsedDoc, actionType: ElementType = "direc
         const above = speakerGroupAt(bs, i - 1);
         const aboveSim = above ? bs[above.start].sim ?? -1 : -1;
         const together = (b.sim ?? -1) >= 0 && aboveSim === b.sim ? " ^=" : (b.sim ?? -1) > 0 ? " ^" : "";
-        const cue = (lines.length && looksLikeCue(name) ? name : `@${name}`) + together;
+        // A name that starts like another element ("#1 FAN") needs the "@" that forces a cue.
+        const cue = (lines.length && looksLikeCue(name) && !/^[#>@!.~=]/.test(name) ? name : `@${name}`) + together;
         groups.push([cue, ...lines].join("\n"));
         i = j - 1;
         break;
       }
       case "song":
-        groups.push(`~~ ${serializeRuns(b.runs).replace(/\n/g, " ").trim()}`);
+        groups.push(`~~ ${serializeRuns(oneLine(b.runs)).trim()}`);
         break;
       case "lyric": {
         // Lyrics with no cue above them (a chorus, the ensemble): one group of "~" lines.
@@ -532,8 +594,10 @@ export function parseProse(text: string, hasTitle: boolean, citations = false): 
     if (h) {
       const level = h[1].length;
       const type: ElementType = level === 1 && hasTitle ? "title" : level <= 2 ? "heading" : "subheading";
-      blocks.push({ type, runs: parseInline(h[2].trim()) });
+      const parts = [h[2].trim()];
       i++;
+      while (endsHard(parts[parts.length - 1]) && lines[i]?.trim()) parts.push(lines[i++].trim());
+      blocks.push({ type, runs: parseInline(joinSoft(parts)) });
       continue;
     }
     const img = t.match(/^!\[(.*)\]\((.+?)\)$/);
@@ -577,7 +641,7 @@ export function parseProse(text: string, hasTitle: boolean, citations = false): 
       continue;
     }
     const para: string[] = [];
-    while (i < lines.length && lines[i].trim() && !/^(#{1,6})\s/.test(lines[i].trim())) {
+    while (i < lines.length && lines[i].trim() && (!/^(#{1,6})\s/.test(lines[i].trim()) || (para.length > 0 && endsHard(para[para.length - 1].trim())))) {
       para.push(lines[i]);
       i++;
     }
@@ -616,16 +680,28 @@ export function noteNumbers(doc: ParsedDoc): Map<string, number> {
   return numbers;
 }
 
+/** Does this line end in a hard break: a "\" that is not itself escaped? */
+function endsHard(line: string): boolean {
+  return line.match(/\\*$/)![0].length % 2 === 1;
+}
+
+/** A list item or table row from another app: its line is its own, never wrapped text. */
+const OWN_LINE = /^(?:[-*+]\s|\d+[.)]\s|\|)/;
+
 /** Join markdown lines: soft wraps become spaces, a trailing "\" is a hard break. */
 function joinSoft(lines: string[]): string {
   let out = "";
   lines.forEach((l, idx) => {
     if (idx === 0) out = l;
-    else if (out.endsWith("\\")) out = out.slice(0, -1) + "\n" + l;
+    else if (endsHard(out)) out = out.slice(0, -1) + "\n" + l;
+    else if (OWN_LINE.test(l)) out += "\n" + l;
     else out += " " + l;
   });
   return out;
 }
+
+/** A picture's caption inside `![...]`: one line, without brackets. */
+const captionText = (b: Block) => blockText(b).replace(/[[\]]/g, "").replace(/\s*\n\s*/g, " ");
 
 export function serializeProse(doc: ParsedDoc): string {
   const parts: string[] = [];
@@ -654,7 +730,7 @@ export function serializeProse(doc: ParsedDoc): string {
         if (text) parts.push(`-> ${text.replace(/\\\n/g, " ")} <-`);
         break;
       case "image":
-        if (b.src) parts.push(`![${blockText(b).replace(/[[\]]/g, "")}](${safeEncodeUri(b.src)})`);
+        if (b.src) parts.push(`![${captionText(b)}](${safeEncodeUri(b.src)})`);
         break;
       case "quote":
         if (text) parts.push(text.split("\n").map((l) => `> ${l}`).join("\n"));
@@ -667,7 +743,7 @@ export function serializeProse(doc: ParsedDoc): string {
         if (text) parts.push(bubbleLines(b.type, text));
         break;
       default:
-        if (text) parts.push(/^(#{1,6}\s|>|[-+]\s|(\*\s*){3,}$|(-\s*){3,}$|&nbsp;$|\[\^[^\]\s]+\]:)/.test(text) ? "\\" + text : text);
+        if (text) parts.push(/^(#{1,6}\s|>|[-+]\s|(\*\s*){3,}$|(-\s*){3,}$|&nbsp;$|->.*<-$|!\[|\[\^[^\]\s]+\]:)/.test(text) ? "\\" + text : text);
     }
   }
   const body = (doc.frontMatter ?? "") + parts.join("\n\n") + (parts.length ? "\n" : "");
@@ -767,6 +843,13 @@ export function parseNotes(text: string): ParsedDoc {
     const t = lines[i].trim();
     if (!t) continue;
     let m: RegExpMatchArray | null;
+    // A trailing backslash is a line break inside the same heading, list item or paragraph.
+    const raw = lines[i];
+    const whole = (first: string) => {
+      let p = first;
+      while (endsHard(p) && lines[i + 1]?.trim()) p = p.slice(0, -1) + "\n" + lines[++i].trim();
+      return parseInline(p);
+    };
     const isItem = /^([-*+]\s|\d+[.)]\s)/.test(t) && !/^(-{3,}|\*{3,}|_{3,})$/.test(t.replace(/\s/g, ""));
     if (!isItem) widths.length = 0;
     if (t === BLANK_LINE) {
@@ -775,15 +858,15 @@ export function parseNotes(text: string): ParsedDoc {
       blocks.push({ type: "image", runs: m[1] ? [{ text: m[1] }] : [], src: safeDecodeUri(m[2]) });
     } else if ((m = t.match(/^(#{1,6})\s+(.*)$/))) {
       const lvl = m[1].length;
-      blocks.push({ type: lvl === 1 ? "title" : lvl === 2 ? "heading" : "subheading", runs: parseInline(m[2]) });
+      blocks.push({ type: lvl === 1 ? "title" : lvl === 2 ? "heading" : "subheading", runs: whole(m[2]) });
     } else if ((m = t.match(/^[-*+]\s+\[([ xX])\]\s?(.*)$/))) {
-      blocks.push(listItem(m[1] === " " ? "todo" : "todo_done", parseInline(m[2]), lines[i]));
+      blocks.push(listItem(m[1] === " " ? "todo" : "todo_done", whole(m[2]), raw));
     } else if (/^(-{3,}|\*{3,}|_{3,})$/.test(t.replace(/\s/g, ""))) {
       blocks.push({ type: "divider", runs: [] });
     } else if ((m = t.match(/^[-*+]\s+(.*)$/))) {
-      blocks.push(listItem("bullet", parseInline(m[1]), lines[i]));
+      blocks.push(listItem("bullet", whole(m[1]), raw));
     } else if ((m = t.match(/^\d+[.)]\s+(.*)$/))) {
-      blocks.push(listItem("numbered", parseInline(m[1]), lines[i]));
+      blocks.push(listItem("numbered", whole(m[1]), raw));
     } else if (t.startsWith(">")) {
       const q: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith(">")) q.push(lines[i++].trim().replace(/^>\s?/, ""));
@@ -795,10 +878,7 @@ export function parseNotes(text: string): ParsedDoc {
       const type: ElementType = bubble ? (bubble[1].toLowerCase() === "left" ? "text_left" : "text_right") : call ? "callout" : "quote";
       blocks.push({ type, runs: parseInline(q.filter((l, k) => l || k > 0).join("\n")) });
     } else {
-      // A trailing backslash is a line break inside the same paragraph.
-      let p = t;
-      while (p.endsWith("\\") && i + 1 < lines.length && lines[i + 1].trim()) p = p.slice(0, -1) + "\n" + lines[++i].trim();
-      blocks.push({ type: "paragraph", runs: parseInline(p) });
+      blocks.push({ type: "paragraph", runs: whole(t) });
     }
   }
   return { blocks, frontMatter };
@@ -807,7 +887,7 @@ export function parseNotes(text: string): ParsedDoc {
 /** Stop a plain line from being read back as a list, heading, quote or divider. */
 function escapeNoteLine(l: string): string {
   if (/^\d+[.)]\s/.test(l)) return l.replace(/^(\d+)([.)])/, "$1\\$2");
-  if (/^([-*+]\s|#|>|-{3,}$|&nbsp;$)/.test(l)) return "\\" + l;
+  if (/^([-*+]\s|#|>|-{3,}$|&nbsp;$|!\[)/.test(l)) return "\\" + l;
   return l;
 }
 
@@ -833,17 +913,20 @@ export function serializeNotes(doc: ParsedDoc): string {
     const family = LIST_FAMILY[b.type];
     const n = nums[i];
     const indent = family ? Math.min(b.indent ?? 0, MAX_INDENT) : 0;
+    // Shift+Enter inside a heading or list item: a trailing backslash, as in paragraphs.
+    const broken = text.split("\n").map((l, k) => (k ? escapeNoteLine(l) : l)).join("\\\n");
     let line: string;
     switch (b.type) {
-      case "title": line = `# ${text}`; break;
-      case "heading": line = `## ${text}`; break;
-      case "subheading": line = `### ${text}`; break;
-      case "bullet": line = `- ${text}`; break;
-      case "numbered": line = `${n}. ${text}`; break;
-      case "todo": line = `- [ ] ${text}`; break;
-      case "todo_done": line = `- [x] ${text}`; break;
-      case "divider": line = "---"; break;
-      case "image": line = `![${blockText(b).replace(/[[\]]/g, "")}](${safeEncodeUri(b.src ?? "")})`; break;
+      case "title": line = `# ${broken}`; break;
+      case "heading": line = `## ${broken}`; break;
+      case "subheading": line = `### ${broken}`; break;
+      // "[ ] x" or "---" typed in a bullet must not turn it into a to-do or a divider.
+      case "bullet": line = `- ${/^(\[[ xX]\]|[-\s]+$)/.test(broken) ? "\\" : ""}${broken}`; break;
+      case "numbered": line = `${n}. ${broken}`; break;
+      case "todo": line = `- [ ] ${broken}`; break;
+      case "todo_done": line = `- [x] ${broken}`; break;
+      case "divider": line = out || doc.frontMatter ? "---" : "***"; break; // "---" on line 1 starts file settings
+      case "image": line = `![${captionText(b)}](${safeEncodeUri(b.src ?? "")})`; break;
       case "quote": line = text.split("\n").map((l) => `> ${l}`).join("\n"); break;
       case "callout": line = text.split("\n").map((l, k) => (k ? `> ${l}` : `> [!note] ${l}`)).join("\n"); break;
       case "text_left":
