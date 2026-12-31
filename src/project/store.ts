@@ -629,8 +629,12 @@ export class ProjectStore {
     }
     const d = this.docs.get(id);
     if (!d) return;
-    if (state.blocks) d.blocks = clone(state.blocks);
-    if (state.notes !== undefined) d.notes = clone(state.notes);
+    if (state.blocks) {
+      d.blocks = clone(state.blocks);
+      // No notes in the captured state means the document had none then.
+      if (state.notes) d.notes = clone(state.notes);
+      else delete d.notes;
+    }
     d.rev++;
     d.externalRev++;
     this.scheduleSave(id);

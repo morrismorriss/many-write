@@ -41,6 +41,16 @@ beforeEach(() => {
   });
 });
 
+it("undoing the first footnote in a document removes its text too", async () => {
+  const { store } = await openStore("essay");
+  const id = store.selectedId!;
+  store.addNote(id, "n1", [{ text: "See p. 4." }]);
+  await store.undo();
+  expect(store.docState(id)!.notes).toBeUndefined();
+  await store.redo();
+  expect(store.docState(id)!.notes).toEqual([{ id: "n1", runs: [{ text: "See p. 4." }] }]);
+});
+
 describe("typing", () => {
   it("undoes and redoes the open typing burst", async () => {
     const { store, root } = await openStore();
