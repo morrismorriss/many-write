@@ -191,10 +191,14 @@ await page.getByTestId("open-document").click();
 await page.getByTestId("editor").waitFor();
 await page.getByTestId("editor").click();
 await page.keyboard.press("Control+End");
+await sleep(150); // the editor hears about a cursor jump a moment later; no person types faster than that
 await page.keyboard.press("Enter");
 await page.keyboard.type("Eggs too.");
-await sleep(2400);
-ok(read(single) === "# Things\n\nMilk and bread.\n\nEggs too.\n", "a single document opens and saves in place");
+// Wait for the save itself: on a busy computer it can take longer than the usual second.
+const saved = "# Things\n\nMilk and bread.\n\nEggs too.\n";
+for (let k = 0; k < 50 && read(single) !== saved; k++) await sleep(200);
+if (read(single) !== saved) console.log("the file holds", JSON.stringify(read(single)));
+ok(read(single) === saved, "a single document opens and saves in place");
 ok(!fs.existsSync(path.join(FIX, "project.json")), "no project files are created next to it");
 await page.screenshot({ path: path.join(SHOTS, "32-single-document.png") });
 
