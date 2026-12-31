@@ -61,9 +61,10 @@ export function App() {
       setThemeFolder(`${paths.config}/themes`);
       setReady(true);
       const last = new URLSearchParams(window.location.search).get("project");
+      // eslint-disable-next-line react-hooks/immutability -- runs after the first render, when openProject exists
       if (last) void openProject(last);
     })();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, at launch
 
   useEffect(() => {
     if (!building) applyTheme(theme);

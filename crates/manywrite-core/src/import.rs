@@ -239,7 +239,6 @@ pub fn template_zip(zip: &[u8]) -> Result<Vec<TemplateZipFile>, String> {
                 "The template expands beyond the 32 MB uncompressed-size limit.".into(),
             );
         }
-        let local = local;
         if zip.get(local..local + 4) != Some(&[0x50, 0x4b, 0x03, 0x04]) {
             return Err(broken());
         }

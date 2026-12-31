@@ -25,6 +25,7 @@ function useSceneBreakStyle(store: ProjectStore, template: Template): React.CSSP
   const img = style === "image" ? s.sceneBreakImage : undefined;
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the old picture must not show while the new one loads
     setUrl(null);
     if (img) void imageUrl(store.abs(img)).then(setUrl, () => setUrl(null));
   }, [store, img]);
@@ -108,9 +109,11 @@ interface Props {
 export function EditorPane({ store, docId, template, onCursor, header, guides = [], focusReq, search, spellcheck }: Props) {
   const doc = store.docState(docId)!;
   const templateRef = useRef(template);
+  // eslint-disable-next-line react-hooks/refs -- keeps the newest value for the editor's callbacks
   templateRef.current = template;
   const namesRef = useRef<string[]>([]);
   const searchRef = useRef<SearchHighlight | null>(null);
+  // eslint-disable-next-line react-hooks/refs -- keeps the newest value for the editor's callbacks
   searchRef.current = search ?? null;
   const [lineType, setType] = useState<ElementType>(template.firstElement);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -140,7 +143,9 @@ export function EditorPane({ store, docId, template, onCursor, header, guides = 
   };
 
   const editor = useEditor({
+    // eslint-disable-next-line react-hooks/refs -- the callbacks only read the refs later, on editor events
     extensions: extensions(store, { docId, template: () => templateRef.current, names: () => namesRef.current, search: () => searchRef.current, hint, citations: citable, requestCitation: () => setCiting(true), requestNote: () => setNoteEdit({ id: newId(), isNew: true }), requestEmoji: openEmoji }),
+    // eslint-disable-next-line react-hooks/refs -- reads the template set just above; used once, when the editor is made
     content: initial(doc.blocks),
     autofocus: "end",
     editorProps: {
@@ -171,7 +176,9 @@ export function EditorPane({ store, docId, template, onCursor, header, guides = 
   });
 
   // Character names for the picker, refreshed as the manuscript changes.
+  // eslint-disable-next-line react-hooks/refs -- keeps the newest value for the editor's callbacks
   namesRef.current = template.mode === "script" ? store.characterNames(docId) : [];
+  // eslint-disable-next-line react-hooks/refs -- keeps the newest value for the editor's callbacks
   editorRef.current = editor ?? null;
 
   useEffect(() => {
@@ -191,6 +198,7 @@ export function EditorPane({ store, docId, template, onCursor, header, guides = 
     editor.commands.setContent(initial(doc.blocks), { emitUpdate: false });
     const max = editor.state.doc.content.size - 1;
     editor.commands.setTextSelection(Math.max(1, Math.min(from, max)));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `initial` is new on every render; only a change on disk may reload
   }, [editor, doc.externalRev, doc.blocks, template]);
 
   useEffect(() => {
@@ -202,7 +210,7 @@ export function EditorPane({ store, docId, template, onCursor, header, guides = 
     const from = pos + (focusReq.from ?? 0);
     const to = focusReq.to !== undefined ? pos + focusReq.to : from;
     editor.chain().focus().setTextSelection({ from, to }).scrollIntoView().run();
-  }, [editor, focusReq?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editor, focusReq?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- jumps once per request, not when its details change
 
   const choose = (type: ElementType) => {
     setMenuOpen(false);
@@ -334,6 +342,7 @@ export function NotesEditor({ store, nodeId, markdown, template, spellcheck, onC
     setEmojiAt({ top: c.bottom + 4, left: c.left });
   };
   const editor = useEditor({
+    // eslint-disable-next-line react-hooks/refs -- the callbacks only read the refs later, on editor events
     extensions: extensions(store, { docId: nodeId, template: () => templateRef.current, names: () => [], search: () => null, requestEmoji: openEmoji }),
     content: blocksToContent(parseDoc(markdown, "notes").blocks, template),
     editorProps: { attributes: { class: "mw-editor mode-notes notes-editor", spellcheck: String(spellcheck), "data-testid": "notes" } },
@@ -349,6 +358,7 @@ export function NotesEditor({ store, nodeId, markdown, template, spellcheck, onC
     last.current = markdown;
     editor.commands.setContent(blocksToContent(parseDoc(markdown, "notes").blocks, template), { emitUpdate: false });
   }, [editor, markdown, template]);
+  // eslint-disable-next-line react-hooks/refs -- keeps the newest value for the editor's callbacks
   editorRef.current = editor ?? null;
   void nodeId;
   return (

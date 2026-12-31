@@ -7,6 +7,7 @@ What's new in Many Write, newest version first.
 ### Changed
 
 - Each release on GitHub now lists what changed in that version.
+- Every change is now checked by more automatic code checks. Nothing in the app looks or works differently.
 
 ## [0.14.0] - 2026-12-26
 

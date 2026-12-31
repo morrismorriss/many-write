@@ -75,8 +75,8 @@ describe("simultaneous dialogue", () => {
     expect(src).toContain("#sim(2, [");
     expect(src).toContain("#sim(3, [");
     // Each row starts with its own first cue, so no cell holds two speakers.
-    expect(src.match(/#\"ANNA\"/g)).toHaveLength(1);
-    expect(src.match(/#\"CY\"/g)).toHaveLength(1);
+    expect(src.match(/#"ANNA"/g)).toHaveLength(1);
+    expect(src.match(/#"CY"/g)).toHaveLength(1);
   });
 
   it("works in a play of a collection, and keeps ordinary lines ordinary", () => {

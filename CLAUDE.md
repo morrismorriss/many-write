@@ -16,6 +16,7 @@ that draws both the live preview and the PDF export. Projects are folders of pla
 - **Read first.** Read the existing code before adding anything, and extend what's there.
 - **One branch and one pull request per task.** Run all tests before saying it's done.
 - **Changelog.** Add a line to `CHANGELOG.md` under "Unreleased" in every pull request, written for users.
+- **Lint exceptions** go on one line, with a comment saying why. Never turn a rule off for the whole repo.
 - **Ask first** if a request conflicts with these rules or is unclear.
 
 ## Layout
@@ -43,8 +44,9 @@ Needs Node 22+, stable Rust and, on Linux, the [Tauri system libraries](https://
 | Install | `npm ci` |
 | Run the desktop app | `npm run tauri dev` |
 | Run in a browser (http://localhost:1420) | `npm run dev` |
+| Lint | `npm run lint` and `cargo clippy --workspace --all-targets -- -D warnings` |
 | Unit tests | `npm test` |
-| Rust tests | `cargo test -p manywrite-core` |
+| Rust tests | `cargo test --workspace` |
 | Type check and build the interface | `npm run build` |
 | Build the desktop program | `cargo build -p many-write` |
 | Build installers | `npm run tauri build` |

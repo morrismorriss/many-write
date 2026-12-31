@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 // Port 1420 is what src-tauri/tauri.conf.json expects for `tauri dev`.
@@ -36,4 +36,4 @@ export default defineConfig({
   },
   build: { target: "es2021", chunkSizeWarningLimit: 2000 },
   test: { include: ["src/**/*.test.ts", "scripts/**/*.test.mjs"] },
-} as any);
+});
