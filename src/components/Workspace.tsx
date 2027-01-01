@@ -6,7 +6,9 @@ import { Preview, type CompileReport } from "./Preview";
 import { EditorPane, GuideNotes } from "../editor/EditorPane";
 import { ZineEditor } from "../editor/ZineEditor";
 import type { SearchHighlight } from "../editor/extensions";
-import { exportProject, ProjectSettingsDialog, ThemeMenu } from "./Menus";
+import { MOD_KEY } from "../lib/keys";
+import { clearPrintPages } from "../lib/print";
+import { exportProject, printProject, ProjectSettingsDialog, ThemeMenu } from "./Menus";
 import { exportTableRead } from "./TableRead";
 import { openProductionReport } from "./ProductionReport";
 import { FileMenu, FindBar, GoalsWidget, Pomodoro, ProductionMenu, type FindScope } from "./Widgets";
@@ -16,7 +18,6 @@ import { roleOf, type BinderNode } from "../project/model";
 import { blockText } from "../formats/markdown";
 import type { Match } from "../formats/search";
 
-const MOD_KEY = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
 interface Props {
   store: ProjectStore;
@@ -57,7 +58,9 @@ export function Workspace(p: Props) {
     last.current = { report: r, ids };
   }, []);
 
-  // Keyboard: Mod-\ binder, Mod-Shift-\ preview, Mod-F find, Mod-Shift-F find in the whole script.
+  useEffect(() => clearPrintPages, []);
+
+  // Keyboard: Mod-\ binder, Mod-Shift-\ preview, Mod-F find, Mod-Shift-F find in the whole script, Mod-P print.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
@@ -69,6 +72,10 @@ export function Workspace(p: Props) {
       if (mod && e.key.toLowerCase() === "s") {
         e.preventDefault();
         void store.flushAll();
+      }
+      if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p") {
+        e.preventDefault(); // the built-in one prints the app, not the pages
+        if (!e.repeat) void printProject(store);
       }
       if (mod && e.key.toLowerCase() === "f") {
         e.preventDefault();
@@ -184,6 +191,7 @@ export function Workspace(p: Props) {
               single={store.single}
               exports={store.template.exports}
               onExport={(f) => void exportProject(store, f)}
+              onPrint={() => void printProject(store)}
               onTableRead={store.template.mode === "script" ? () => void exportTableRead(store) : undefined}
               onProductionReport={store.template.mode === "script" ? () => void openProductionReport(store, jump) : undefined}
               onOpenFolder={p.onOpenFolder}

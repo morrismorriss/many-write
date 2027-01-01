@@ -4,6 +4,14 @@ What's new in Many Write, newest version first.
 
 ## [Unreleased]
 
+### Added
+
+- A **Print** button above the preview, and **Print…** in the File menu.
+
+### Fixed
+
+- Printing (⌘P, or Ctrl+P) now prints your typeset pages. It used to print a picture of the app window.
+
 ## [0.15.0] - 2027-01-01
 
 ### Added

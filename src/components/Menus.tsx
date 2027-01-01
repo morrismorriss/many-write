@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Popover } from "./Popover";
 import { rootOf, sceneNewPageDefault, type SceneBreakStyle } from "../project/model";
+import { printPages, type PrintedPages } from "../lib/print";
 import { call, fsApi, imageUrl, join, pickImage, pickSavePath } from "../lib/backend";
 import { essayDate, generateTypst } from "../formats/typst";
 import { generateZineTypst, ZINE_LAYOUT_ORDER, ZINE_LAYOUTS, zineLayout, type ZineLayout } from "../formats/zine";
@@ -137,6 +138,26 @@ export async function exportZine(store: ProjectStore, how: "sheets" | "pages") {
     store.toast(`Exported ${sheets} ${sheets === 1 ? "sheet" : "sheets"} to ${path}. ${layout.steps[0]}${extra}`, extra ? "warn" : "info");
   } catch (e) {
     store.toast(`Export failed: ${(e as Error).message}`, "error");
+  }
+}
+
+let printing = false;
+
+/** Print the typeset pages (a zine: its sheets), exactly as the PDF export makes them. */
+export async function printProject(store: ProjectStore) {
+  if (printing) return;
+  printing = true;
+  try {
+    const { settings, title } = store.data;
+    const g =
+      store.template.mode === "zine"
+        ? generateZineTypst(title, zineLayout(settings.zineLayout).id, store.zinePages(), { sheets: true, guides: settings.zineGuides !== false })
+        : generateTypst(store.template, store.meta(), store.manuscriptItems(), { production: store.productionOptions() });
+    await printPages(await call<PrintedPages>("typst.print", { source: g.source, root: store.root }));
+  } catch (e) {
+    store.toast(`Could not print: ${(e as Error).message ?? String(e)}`, "error");
+  } finally {
+    printing = false;
   }
 }
 

@@ -5,9 +5,10 @@ import { generateZineTypst, impose, zineLayout } from "../formats/zine";
 import type { ProjectStore } from "../project/store";
 import type { Theme } from "../themes/themes";
 import { useStore } from "../lib/useStore";
-import { ChevronLeft, ChevronRight, Warning } from "./icons";
+import { ChevronLeft, ChevronRight, Printer, Warning } from "./icons";
 import { StatsPanel } from "./Widgets";
-import { ExportMenu } from "./Menus";
+import { ExportMenu, printProject } from "./Menus";
+import { MOD_KEY } from "../lib/keys";
 import { Popover } from "./Popover";
 
 export interface CompileReport {
@@ -202,6 +203,9 @@ export function Preview({ store, theme, cursor, follow, onJump, onReport }: Prop
             </button>
           )}
           <StatsPanel store={store} report={report} ids={ids} />
+          <button className="btn ghost small" onClick={() => void printProject(store)} title={`Print the typeset pages (${MOD_KEY}P)`} data-testid="print-btn">
+            <Printer /> Print
+          </button>
           <ExportMenu store={store} onJump={onJump} />
           {issuesOpen && issues.length > 0 && (
             <Popover anchor={statusRef} align="right" className="issues" onMouseLeave={() => setIssuesOpen(false)}>
