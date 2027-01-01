@@ -41,6 +41,7 @@ import {
   parentOf,
   playOf,
   PROJECT_FILE,
+  projectFolderName,
   ROOTS,
   TYPESET_ROLES,
   roleOf,
@@ -193,7 +194,7 @@ export async function createProject(
   opts: { essayStyle?: EssayStyle; notePlacement?: NotePlacement; collection?: boolean; zineLayout?: ZineLayout } = {},
 ): Promise<string> {
   const template = TEMPLATES[templateId];
-  const root = join(location, title.replace(/[\\/:*?"<>|]+/g, "-").trim() || "Untitled");
+  const root = join(location, projectFolderName(title, "Untitled"));
   if (await fsApi.exists(join(root, PROJECT_FILE))) throw new Error(`There is already a project in ${root}.`);
   const data = emptyProject(title, templateId, author, template.titlePageDefault);
   if (templateId === "essay") {
@@ -805,11 +806,15 @@ export class ProjectStore {
       [PRODUCTION_FILE, (v: unknown) => (this.production = v as ProductionState)],
       [GOALS_FILE, (v: unknown) => (this.goals = { ...emptyGoals(), ...(v as Goals) })],
     ] as const) {
+      let content = "";
       try {
         const r = await fsApi.read(this.abs(file));
+        content = r.content;
         if (r.exists) set(JSON.parse(r.content));
       } catch {
-        this.toast(`${file} could not be read and was ignored.`, "warn");
+        // The app writes a fresh file later, so the one it could not read is kept.
+        if (content) await this.stash(this.abs(file), content, "unreadable");
+        this.toast(`${file} could not be read and was ignored.${content ? " A copy is in .trash." : ""}`, "warn");
       }
     }
     this.trackGoals();
@@ -826,20 +831,26 @@ export class ProjectStore {
     if (next === this.goals) return;
     this.goals = next;
     window.clearTimeout(this.goalsTimer);
-    this.goalsTimer = window.setTimeout(() => void this.enqueue(() => fsApi.write(this.abs(GOALS_FILE), JSON.stringify(this.goals, null, 2) + "\n", null, true)), 2000);
+    this.goalsTimer = window.setTimeout(() => void this.writeGoals(), 2000);
+  }
+
+  private writeGoals() {
+    window.clearTimeout(this.goalsTimer);
+    this.goalsTimer = undefined;
+    return this.enqueue(() => fsApi.write(this.abs(GOALS_FILE), JSON.stringify(this.goals, null, 2) + "\n", null, true));
   }
 
   setGoals(patch: Partial<Pick<Goals, "daily" | "project" | "deadline">>) {
     this.goals = { ...this.goals, ...patch };
     this.trackGoals();
-    void this.enqueue(() => fsApi.write(this.abs(GOALS_FILE), JSON.stringify(this.goals, null, 2) + "\n", null, true));
+    void this.writeGoals();
     this.emit();
   }
 
   /** Set today's word count to any number (0 starts the day over). */
   resetGoalToday(value = 0) {
     this.goals = resetToday(this.goals, this.manuscriptWords(), value);
-    void this.enqueue(() => fsApi.write(this.abs(GOALS_FILE), JSON.stringify(this.goals, null, 2) + "\n", null, true));
+    void this.writeGoals();
     this.emit();
   }
 
@@ -1403,6 +1414,9 @@ export class ProjectStore {
       return;
     }
     this.missing.delete(id);
+    // Typing that is not saved yet is never replaced; if the file changed too, the save finds the conflict.
+    const d = this.docs.get(id);
+    if (d && d.rev !== d.savedRev) return;
     this.setFromDisk(id, r.content, r.hash);
   }
 
@@ -1511,6 +1525,7 @@ export class ProjectStore {
     const ids = [...this.docs.keys()];
     await Promise.all(ids.map((id) => this.flushDoc(id)));
     await Promise.all([...this.notes.keys()].map((id) => this.flushNotes(id)));
+    if (this.goalsTimer !== undefined) await this.writeGoals().catch(() => {});
     await this.queue;
   }
 
@@ -1565,11 +1580,12 @@ export class ProjectStore {
         this.setFromDisk(c.docId, c.diskText, c.diskHash);
       } else {
         await this.stash(path, c.diskText, "outside-edit");
+        const rev = d.rev;
         const text = this.serialize(c.docId, d.blocks, d.notes);
         const { hash } = await fsApi.write(path, text, null, true);
         d.text = text;
         d.hash = hash;
-        d.savedRev = d.rev;
+        d.savedRev = rev; // words typed during the write are still unsaved
       }
       this.conflict = null;
     });
@@ -1595,6 +1611,7 @@ export class ProjectStore {
     const p = this.notesPath(id);
     if (!p || this.notes.has(id)) return;
     const r = await fsApi.read(p);
+    if (this.notes.has(id)) return; // typed in while the file was being read
     this.notes.set(id, { text: r.content, hash: r.hash, dirty: false });
     this.emit();
   }
@@ -1626,18 +1643,24 @@ export class ProjectStore {
       const n = this.notes.get(id);
       const p = this.notesPath(id);
       if (!n?.dirty || !p) return;
+      // Words typed during the write are newer than what was written: keep them, still unsaved.
+      const saved = (hash: string) => {
+        const now = this.notes.get(id);
+        if (now) this.notes.set(id, { text: now.text, hash, dirty: now.text !== n.text });
+      };
       try {
-        const { hash } = await fsApi.write(p, n.text, n.hash);
-        this.notes.set(id, { text: n.text, hash, dirty: false });
-      } catch (e) {
-        if (e instanceof BackendError && e.isConflict) {
+        try {
+          saved((await fsApi.write(p, n.text, n.hash)).hash);
+        } catch (e) {
+          if (!(e instanceof BackendError && e.isConflict)) throw e;
           // Both versions are kept: the outside edit goes to .trash, ours is written.
           const disk = await fsApi.read(p);
           await this.stash(p, disk.content, "outside-edit");
-          const { hash } = await fsApi.write(p, n.text, null, true);
-          this.notes.set(id, { text: n.text, hash, dirty: false });
+          saved((await fsApi.write(p, n.text, null, true)).hash);
           this.toast("Notes were also changed outside the app; that version was kept in .trash.", "warn");
-        } else throw e;
+        }
+      } catch (e) {
+        this.toast(`Could not save the notes: ${(e as Error).message}`, "error");
       }
       this.emit();
     });
@@ -1668,6 +1691,10 @@ export class ProjectStore {
   private async reloadProject() {
     const r = await fsApi.read(this.abs(PROJECT_FILE));
     if (!r.exists) return;
+    const unsaved = [...this.docs].flatMap(([id, d]) => {
+      const path = d.rev !== d.savedRev && this.pathOf(id);
+      return path ? [{ id, path, text: this.serialize(id, d.blocks, d.notes) }] : [];
+    });
     try {
       this.data = normalizeData(JSON.parse(r.content));
     } catch {
@@ -1676,6 +1703,7 @@ export class ProjectStore {
     }
     this.projectHash = r.hash;
     if (await this.reconcile()) await this.writeProject(true);
+    for (const u of unsaved) if (!this.node(u.id)) await this.stash(u.path, u.text, "unsaved");
     await this.loadManuscript();
     if (this.selectedId && !this.node(this.selectedId)) this.selectedId = null;
     this.clearHistory();
@@ -2175,6 +2203,8 @@ export class ProjectStore {
       const h = hashes[1 + ids.length + k];
       if (h !== n.hash && !n.dirty) {
         const r = await fsApi.read(this.notesPath(id)!);
+        // Typed in while the file was being checked: the save settles it and keeps both versions.
+        if (this.notes.get(id) !== n) continue;
         this.notes.set(id, { text: r.content, hash: r.hash, dirty: false });
         this.clearHistory();
         changed = true;

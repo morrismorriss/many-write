@@ -6,6 +6,9 @@ import { bookChapters, contdLines, essayDate, sceneBreakText, type ManuscriptIte
 import { isListType, listNumbers, MAX_INDENT, type Template } from "./templates";
 import { findTitlePages, stackColumns, titlePageParts, type MatterItem } from "./titlepage";
 
+/** Fountain underlines with "_" everywhere; our own files use "<u>" where "_" alone would be unclear. */
+const fountainUnderline = (s: string) => s.replace(/(?<!\\)<\/?u>/g, "_").replace(/\\</g, "<");
+
 const SCENE_RE = /^(INT|EXT|EST|INT\.?\/EXT|I\/E)[.\s]/i;
 
 /**
@@ -17,7 +20,7 @@ const SCENE_RE = /^(INT|EXT|EST|INT\.?\/EXT|I\/E)[.\s]/i;
 export function fountainTitlePage(blocks: Block[]): string[] {
   const { middle, bottom } = titlePageParts(blocks);
   // Fountain has no columns: each column's lines in turn.
-  const text = (runs: Run[]) => serializeRuns(runs.filter((r) => !r.note)).replace(/\t/g, " ").trim();
+  const text = (runs: Run[]) => fountainUnderline(serializeRuns(runs.filter((r) => !r.note))).replace(/\t/g, " ").trim();
   const lines = stackColumns(middle.map((x) => x.block.runs), false).map(text).filter(Boolean);
   const credit = lines.findIndex((l, i) => i > 0 && /^(written |a play |a screenplay )?by$/i.test(l.replace(/[*_]/g, "")));
   const title = credit > 0 ? lines.slice(0, credit) : lines.slice(0, 1);
@@ -59,7 +62,7 @@ export function toFountain(template: Template, meta: ProjectMeta, items: Manuscr
       continue;
     }
     // Our script files are already Fountain except for headings ("## X").
-    const md = serializeScript({ blocks: item.blocks, frontMatter: null });
+    const md = fountainUnderline(serializeScript({ blocks: item.blocks, frontMatter: null }));
     const fixed = md
       .split("\n")
       .map((l) => {

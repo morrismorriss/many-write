@@ -5,7 +5,7 @@
 import { call, fsApi, join } from "../lib/backend";
 import { blockText, looksLikeCue, parseScript, serializeDoc, adaptScriptTypes, type Block, type Run } from "../formats/markdown";
 import { TEMPLATES, type TemplateId } from "../formats/templates";
-import { desiredName, emptyProject, newId, rootOf, serializeProject, slugify, type BinderNode, type Role } from "./model";
+import { desiredName, emptyProject, newId, projectFolderName, rootOf, serializeProject, slugify, type BinderNode, type Role } from "./model";
 import { DEFAULT_TEXT_SIZE, zineLayout, type ZineLayoutInfo } from "../formats/zine";
 import { projectReadme } from "./readme";
 
@@ -227,14 +227,15 @@ export function importFountain(src: string, path: string): ImportPlan {
   let title = fileTitle(path);
   // Title page: "Key: value" lines at the very top, ended by a blank line.
   const tpEnd = body.indexOf("\n\n");
-  if (/^[A-Za-z ]+:/.test(body) && tpEnd > 0) {
+  // (A script may also open with "FADE IN:", which is not a title page.)
+  if (/^(title|credit|authors?|source|draft date|date|contact|copyright|notes|revision|format|font|episode)\s*:/i.test(body) && tpEnd > 0) {
     const tp = body.slice(0, tpEnd);
     const m = tp.match(/^Title:\s*(.*)$/im);
     if (m && m[1].trim()) title = m[1].trim().replace(/[_*]/g, "");
     body = body.slice(tpEnd + 2);
   }
   // Fountain sections (#) and synopses (=) are outline notes; drop them.
-  body = body.replace(/^#+ .*$/gm, "").replace(/^= .*$/gm, "").replace(/\[\[[\s\S]*?\]\]/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  body = body.replace(/^#+ .*$/gm, "").replace(/^= .*$/gm, "").replace(/^={3,}\s*$/gm, "").replace(/\[\[[\s\S]*?\]\]/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
   const blocks = parseScript(body).blocks;
   return finishScript(title, blocks, `${blocks.length} script lines from Fountain.`);
 }
@@ -443,8 +444,9 @@ export function blocksFor(blocks: Block[], template: TemplateId): Block[] {
 /** Write a new project folder from an import plan; returns its root. */
 export async function createFromImport(location: string, plan: ImportPlan, template: TemplateId, author: string): Promise<string> {
   const t = TEMPLATES[template];
-  const root = join(location, plan.title.replace(/[\\/:*?"<>|]+/g, "-").trim() || "Imported");
+  const root = join(location, projectFolderName(plan.title, "Imported"));
   if (await fsApi.exists(join(root, "project.json"))) throw new Error(`There is already a project in ${root}.`);
+  if ((await fsApi.walk(root)).length) throw new Error(`There is already a folder with files in it at ${root}. Move or rename it, then import again.`);
   const data = emptyProject(plan.title, template, author, t.titlePageDefault);
   if (t.mode === "zine") data.settings.zineLayout = zineLayout(data.settings.zineLayout).id;
   const raw = plan.raw;

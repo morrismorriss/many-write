@@ -27,13 +27,46 @@ pub struct ReadResult {
     pub hash: Option<String>,
 }
 
+/// Text from a file's bytes. Files are UTF-8, but a text file from an older
+/// program may be UTF-16 or Windows-1252; reading it as UTF-8 would turn its
+/// accents and curly quotes into "?" marks that the next save makes permanent.
+fn decode(bytes: &[u8]) -> String {
+    let utf16 = |rest: &[u8], unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = rest.as_chunks::<2>().0.iter().map(|c| unit(*c)).collect();
+        String::from_utf16_lossy(&units)
+    };
+    if let Some(rest) = bytes.strip_prefix(b"\xFF\xFE") {
+        return utf16(rest, u16::from_le_bytes);
+    }
+    if let Some(rest) = bytes.strip_prefix(b"\xFE\xFF") {
+        return utf16(rest, u16::from_be_bytes);
+    }
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_owned();
+    }
+    /// What Windows-1252 has at 0x80 to 0x9F, where Latin-1 has control codes.
+    const HIGH: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž',
+        '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}',
+        'ž', 'Ÿ',
+    ];
+    bytes
+        .iter()
+        .map(|&b| match b {
+            0x80..=0x9F => HIGH[(b - 0x80) as usize],
+            _ => b as char,
+        })
+        .collect()
+}
+
 pub fn read(path: &Path) -> Result<ReadResult, String> {
     match fs::read(path) {
         Ok(bytes) => {
             let hash = content_hash(&bytes);
             Ok(ReadResult {
                 exists: true,
-                content: String::from_utf8_lossy(&bytes).into_owned(),
+                content: decode(&bytes),
                 hash: Some(hash),
             })
         }
@@ -393,7 +426,13 @@ pub fn trash(path: &Path, project_root: &Path) -> Result<PathBuf, String> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let dest = trash.join(format!("{stamp}-{name}"));
+    // Two items with one name can be deleted in the same second.
+    let mut dest = trash.join(format!("{stamp}-{name}"));
+    let mut n = 2;
+    while dest.exists() {
+        dest = trash.join(format!("{stamp}-{n}-{name}"));
+        n += 1;
+    }
     rename(path, &dest)?;
     Ok(dest)
 }
@@ -499,5 +538,37 @@ mod tests {
         let to = d.join("dst");
         move_one(&from, &to).unwrap();
         assert_eq!(fs::read_to_string(to.join("a/b/c.md")).unwrap(), "hi");
+    }
+
+    #[test]
+    fn two_items_with_one_name_can_go_to_the_trash_together() {
+        let d = tmp("trash-twice");
+        let mut kept = Vec::new();
+        for text in ["one", "two", "three"] {
+            fs::write(d.join("01-scene.md"), text).unwrap();
+            kept.push(trash(&d.join("01-scene.md"), &d).unwrap());
+        }
+        let texts: Vec<_> = kept.iter().map(|p| fs::read_to_string(p).unwrap()).collect();
+        assert_eq!(texts, ["one", "two", "three"]);
+    }
+
+    #[test]
+    fn reads_text_files_from_older_programs() {
+        let d = tmp("encodings");
+        let cases: [(&str, &[u8], &str); 6] = [
+            ("utf8", "caf\u{e9} \u{1f600}".as_bytes(), "caf\u{e9} \u{1f600}"),
+            ("bom", b"\xEF\xBB\xBF# Hi", "# Hi"),
+            ("windows", b"caf\xE9 \x93hi\x94 \x97 \x80", "caf\u{e9} \u{201c}hi\u{201d} \u{2014} \u{20ac}"),
+            ("utf16le", b"\xFF\xFEh\0\xE9\0", "h\u{e9}"),
+            ("utf16be", b"\xFE\xFF\0h\0\xE9", "h\u{e9}"),
+            ("empty", b"", ""),
+        ];
+        for (name, bytes, text) in cases {
+            fs::write(d.join(name), bytes).unwrap();
+            let r = read(&d.join(name)).unwrap();
+            assert_eq!(r.content, text, "{name}");
+            // The hash is of the file itself, so saving still notices outside edits.
+            assert_eq!(r.hash, hash_of(&d.join(name)), "{name}");
+        }
     }
 }
