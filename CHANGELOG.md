@@ -20,11 +20,16 @@ What's new in Many Write, newest version first.
 - Your own scene break picture is now used in Word files and e-books too, which used to show asterisks. If the picture's file is missing, you get asterisks instead of a preview that stops working.
 - A divider in a document is now a line in Word files and e-books, as on the page. It used to become asterisks.
 - Enter on a heading now always leads to text, never to a second heading. At the end of a heading it starts a normal line. In the middle, the second half becomes text. At the start, it opens an empty line of text above. This also fixes Heading 1 in books and articles, where every Enter made another heading.
-- The desktop app asks "are you sure?" again, in a small popup that waits for your answer, before it moves something to the trash, deletes a theme, leaves production mode, or closes with changes that could not be saved. It used to go ahead without asking.
 
 ### Security
 
 - Many Write now only reads and saves files and folders you have chosen, not anything on your computer. Your projects folder and the projects in your Recent list keep opening as before. If you type a new folder into a "Save in" box, or open an older project from somewhere else, you are asked once and the answer is remembered. Shortcut links (symlinks) inside a project that lead out of it are no longer followed.
+
+## [0.15.2] - 2027-01-01
+
+### Fixed
+
+- The desktop app asks "are you sure?" again, in a small popup that waits for your answer, before it moves something to the trash, deletes a theme, leaves production mode, or closes with changes that could not be saved. It used to go ahead without asking.
 
 ## [0.15.1] - 2027-01-01
 
