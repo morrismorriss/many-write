@@ -308,10 +308,11 @@ kbd { font: 11px var(--ui-font); color: var(--muted); }
 .resizer { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 4; }
 .resizer:hover { background: var(--accent-soft); }
 .preview { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.preview-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 46px; padding: 0 12px 0 16px; flex: none; }
+.preview-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; min-height: 46px; padding: 8px 12px 8px 16px; flex: none; }
+.preview-bar .zine-view { flex: none; }
 .pager { display: flex; align-items: center; gap: 2px; }
 .page-label { font-size: 12.5px; color: var(--muted); min-width: 92px; text-align: center; font-variant-numeric: tabular-nums; }
-.layout-status { position: relative; }
+.layout-status { position: relative; margin-left: auto; }
 .status { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; border: 0; background: none; padding: 3px 8px; border-radius: 12px; }
 .status svg { width: 14px; height: 14px; }
 .status.good { color: #2e8b57; }
@@ -782,3 +783,22 @@ figure.mw-image.ProseMirror-selectednode img { outline: 2px solid var(--accent);
 .menu.zine-steps ol { margin: 8px 0 0; padding-left: 18px; }
 .menu.zine-steps li + li { margin-top: 5px; }
 .preview-bar .zine-view button, .preview-bar .page-label { white-space: nowrap; }
+
+/* ---- Printing: only the typeset pages, never the app (see lib/print.ts) ---- */
+#print-pages { display: none; }
+@media print {
+  html, body { height: auto; }
+  #root { height: 0; overflow: hidden; }
+  body { background: none; overflow: visible; }
+  /* Printed some other way (the right-click menu): the preview's page alone. */
+  body > * { visibility: hidden; }
+  .preview-scroll > .page { visibility: visible; position: fixed; inset: 0; width: 100%; max-width: none; margin: 0; box-shadow: none; border-radius: 0; }
+  body:has(> #print-pages) > :not(#print-pages) { display: none; }
+  #print-pages { display: block; visibility: visible; }
+  /* A little under a full page, so rounding never spills onto an extra sheet. */
+  #print-pages > div { height: 99.9vh; overflow: hidden; break-after: page; break-inside: avoid; }
+  #print-pages > div:last-child { break-after: auto; }
+  #print-pages img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  #print-pages.by-width > div, #print-pages.by-width img { height: auto; }
+  #print-pages.by-width img { width: 99.8%; margin: 0 auto; }
+}

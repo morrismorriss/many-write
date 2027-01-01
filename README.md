@@ -170,6 +170,10 @@ The full convention, including the rules for lines that could be a cue or a dire
 - Dropbox, iCloud, OneDrive and Syncthing conflict copies are detected and flagged.
 - Reordering in the binder renames the number prefixes. It never rewrites the contents of a file.
 
+## Print
+
+**Print** above the preview, File › **Print…** or ⌘P (Ctrl+P) prints the typeset pages, exactly as the preview and the PDF have them. A zine prints as its sheets, ready to cut and fold: choose both sides in the print dialog if its steps (the **?** in the preview) say so, and print at 100%.
+
 ## Export
 
 | Format | Notes |

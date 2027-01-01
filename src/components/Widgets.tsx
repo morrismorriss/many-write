@@ -10,6 +10,7 @@ import { findInBlocks, replaceInBlocks, searchRegex, type Match } from "../forma
 import type { SearchHighlight } from "../editor/extensions";
 import { TEMPLATES, type ExportFormat } from "../formats/templates";
 import { FORMAT_INFO } from "./Menus";
+import { MOD_KEY } from "../lib/keys";
 import { Popover } from "./Popover";
 import type { CompileReport } from "./Preview";
 import { ArrowDown, ArrowUp, BarChart, Check, Close, FileIcon, HeartIcon, WindowsIcon, Lock, Search, TargetIcon, Tomato } from "./icons";
@@ -59,6 +60,7 @@ interface FileMenuProps {
   single?: boolean;
   exports: ExportFormat[];
   onExport: (f: ExportFormat) => void;
+  onPrint: () => void;
   /** Scripts only: one PDF per character with their lines highlighted. */
   onTableRead?: () => void;
   onProductionReport?: () => void;
@@ -131,6 +133,11 @@ export function FileMenu(p: FileMenuProps) {
           <button className="menu-item" onClick={p.onToggleSpellcheck} data-testid="toggle-spellcheck">
             <span>Check spelling as you type</span>
             {p.spellcheck && <Check />}
+          </button>
+          <div className="menu-sep" />
+          <button className="menu-item" onClick={run(p.onPrint)} data-testid="file-print">
+            <span>Print…</span>
+            <kbd>{MOD_KEY}P</kbd>
           </button>
           <div className="menu-sep" />
           <div className="menu-label">Export</div>
