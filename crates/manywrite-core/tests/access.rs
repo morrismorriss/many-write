@@ -419,3 +419,33 @@ fn a_link_in_the_themes_folder_cannot_lead_out() {
     assert!(s.core.call("config.read", &json!({ "name": "themes/x.json" })).is_err());
     assert!(s.core.call("config.write", &json!({ "name": "themes/x.json", "content": "" })).is_err());
 }
+
+#[test]
+fn prints_the_pages_of_the_pdf_or_only_the_ones_a_scene_is_on() {
+    let s = setup("print");
+    let p = s.dir.join("print-project");
+    std::fs::create_dir_all(&p).unwrap();
+    s.core.access().picked(W, Pick::Project, &p).unwrap();
+    for (template, size) in [("stage-play", (612.0, 792.0)), ("book", (432.0, 648.0))] {
+        let mut source = format!("#import \"/mw/{template}.typ\": *\n#show: conf.with(title: \"T\", title-page: false)\n");
+        let mut elements = Vec::new();
+        for (i, word) in ["one", "two", "three"].iter().enumerate() {
+            let start = source.len();
+            source.push_str(&format!("#el(\"{}\", none)[#\"{word}\"]\n", if template == "book" { "paragraph" } else { "dialogue" }));
+            elements.push(json!({ "id": format!("e{i}"), "kind": "paragraph", "start": start, "end": source.len() }));
+            source.push_str("#pagebreak()\n");
+        }
+        let file = p.join(format!("{template}.pdf"));
+        let pdf = s.core.call("export.pdf", &json!({ "source": source, "elements": elements, "root": p, "path": file, "pages": null })).unwrap();
+        let print = |only: serde_json::Value| s.core.call("typst.print", &json!({ "source": source, "elements": elements, "root": p, "only": only })).unwrap();
+        let all = print(json!(null));
+        assert_eq!(all["svgs"].as_array().unwrap().len() as u64, pdf["pageCount"].as_u64().unwrap(), "{template}");
+        assert_eq!((all["width"].as_f64().unwrap().round(), all["height"].as_f64().unwrap().round()), size, "{template}");
+        let pages = |v: &serde_json::Value| v["svgs"].as_array().unwrap().clone();
+        assert_eq!(pages(&print(json!([1]))), vec![pages(&all)[1].clone()], "{template}");
+        assert_eq!(pages(&print(json!([0, 1]))), pages(&all)[0..2].to_vec(), "{template}");
+        assert!(pages(&print(json!([]))).is_empty(), "{template}");
+        // Nothing is left behind in the project: no temporary files.
+        assert!(std::fs::read_dir(&p).unwrap().flatten().all(|e| e.path().extension().is_some_and(|x| x == "pdf")));
+    }
+}

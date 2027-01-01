@@ -68,7 +68,7 @@ for (const [area, restWorks] of areas) {
 
 // The editor is broken on one scene only: another one still opens.
 await setBroken("editor");
-await page.getByTestId("add-in-Manuscript").click().catch(() => {});
+await page.getByTestId("add-doc-manuscript").click();
 await page.getByTestId("crash-editor").waitFor();
 await page.getByTestId("crash-editor").getByTestId("crash-projects").click();
 await page.getByTestId("new-project").waitFor();

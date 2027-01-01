@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Popover } from "./Popover";
 import { defaultSceneBreak, rootOf, sceneNewPageDefault, type SceneBreakStyle } from "../project/model";
-import { printPages, type PrintedPages } from "../lib/print";
 import { call, fsApi, imageUrl, join, pickSavePath } from "../lib/backend";
 import { essayDate, generateTypst } from "../formats/typst";
 import { generateZineTypst, ZINE_LAYOUT_ORDER, ZINE_LAYOUTS, zineLayout, type ZineLayout } from "../formats/zine";
 import { toExportDoc, toFdx, toFountain } from "../formats/exporters";
 import { ESSAY_STYLES, type EssayStyle, type ExportFormat, type NotePlacement } from "../formats/templates";
 import { describeRanges, parsePageRanges, type PageRange } from "../formats/pages";
+import { printProject } from "./PrintDialog";
 import { asPng } from "../lib/picture";
 import { SceneBreakChoices } from "./SceneBreaks";
 import type { ProjectStore } from "../project/store";
@@ -143,26 +143,6 @@ export async function exportZine(store: ProjectStore, how: "sheets" | "pages") {
   }
 }
 
-let printing = false;
-
-/** Print the typeset pages (a zine: its sheets), exactly as the PDF export makes them. */
-export async function printProject(store: ProjectStore) {
-  if (printing) return;
-  printing = true;
-  try {
-    const { settings, title } = store.data;
-    const g =
-      store.template.mode === "zine"
-        ? generateZineTypst(title, zineLayout(settings.zineLayout).id, store.zinePages(), { sheets: true, guides: settings.zineGuides !== false })
-        : generateTypst(store.template, store.meta(), store.manuscriptItems(), { production: store.productionOptions() });
-    await printPages(await call<PrintedPages>("typst.print", { source: g.source, root: store.root }));
-  } catch (e) {
-    store.toast(`Could not print: ${(e as Error).message ?? String(e)}`, "error");
-  } finally {
-    printing = false;
-  }
-}
-
 export async function exportProject(store: ProjectStore, fmt: ExportFormat) {
   if (store.template.mode === "zine" && fmt === "pdf") return exportZine(store, "sheets");
   await store.flushAll();
@@ -227,6 +207,10 @@ export function ExportMenu({ store, onJump }: { store: ProjectStore; onJump?: (e
               </button>
             </>
           )}
+          <button className="menu-item two-line" data-testid="export-print" onClick={() => { setOpen(false); void printProject(store); }}>
+            <span>Print…</span>
+            <small>{store.template.mode === "zine" ? "The folding sheets, on your printer" : "The same pages as the PDF, on your printer"}</small>
+          </button>
           {store.template.mode !== "zine" && store.template.exports.map((f) => (
             <button key={f} className="menu-item two-line" data-testid={`export-${f}`} onClick={() => { setOpen(false); void exportProject(store, f); }}>
               <span>{FORMAT_INFO[f].label}</span>

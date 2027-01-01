@@ -6,6 +6,7 @@ What's new in Many Write, newest version first.
 
 ### Added
 
+- **Print…** now asks whether to print everything or only the open scene or chapter. For a zine, it tells you which edge to flip the paper on. It is in the Export menu too, and if printing fails it offers a PDF instead.
 - **Save as…** in the File menu (Ctrl+Shift+S, or ⇧⌘S on a Mac) copies the whole project under a new name and opens the copy. The original stays as it was, and a button in the message takes you back to it.
 - Right-click a scene or chapter in the binder and choose **Save a copy…** to put a copy right below it.
 - Type `/symbol`, `/greek` or `/accent` to pick a Greek letter, an accented letter or a sign such as —, €, ° or © by name. It works in every format, and in titles and names too (so does `/emoji`). Arrow keys move around the picker.

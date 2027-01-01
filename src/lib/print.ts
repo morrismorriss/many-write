@@ -71,5 +71,10 @@ export async function printPages(pages: PrintedPages): Promise<void> {
   // so there the pages stay (unseen) until the next print or until the project closes.
   const silent = isTauri && /Mac/.test(navigator.platform);
   if (!silent) window.addEventListener("afterprint", clearPrintPages);
-  await window.print();
+  try {
+    await window.print();
+  } catch (e) {
+    clearPrintPages();
+    throw e;
+  }
 }

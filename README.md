@@ -178,7 +178,7 @@ File › **Save as…** (Ctrl+Shift+S, ⇧⌘S on a Mac) copies the whole projec
 
 ## Print
 
-**Print** above the preview, File › **Print…** or ⌘P (Ctrl+P) prints the typeset pages, exactly as the preview and the PDF have them. A zine prints as its sheets, ready to cut and fold: choose both sides in the print dialog if its steps (the **?** in the preview) say so, and print at 100%.
+**Print** above the preview, File › **Print…**, Export › **Print…** or ⌘P (Ctrl+P) prints the typeset pages, exactly as the PDF has them: black on white, whatever the theme, at the project's own paper size. Print everything, or only the pages the open scene or chapter is on, with the same page numbers. A zine prints as its sheets, ready to cut and fold, and the window says whether to flip the paper on the long or the short edge. Print at 100% (actual size).
 
 ## Export
 

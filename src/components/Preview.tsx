@@ -7,7 +7,8 @@ import type { Theme } from "../themes/themes";
 import { useStore } from "../lib/useStore";
 import { ChevronLeft, ChevronRight, Printer, Warning } from "./icons";
 import { StatsPanel } from "./Widgets";
-import { ExportMenu, printProject } from "./Menus";
+import { ExportMenu } from "./Menus";
+import { printProject } from "./PrintDialog";
 import { MOD_KEY } from "../lib/keys";
 import { Popover } from "./Popover";
 
