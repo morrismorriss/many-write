@@ -14,8 +14,8 @@
   --pane: #f4f4f2;
   --side-text: #37352f; --side-muted: #8f8d88; --side-faint: #c3c2bf; --side-border: #e9e9e7; --side-hover: #efefed; --side-active: #e8e8e6;
   --main-text: #37352f; --main-muted: #8f8d88; --main-faint: #c3c2bf; --main-border: #e9e9e7; --main-hover: #efefed; --main-active: #e8e8e6;
-  --writing-font: "Literata", "MW Emoji", Georgia, serif;
-  --ui-font: "Inter", "MW Emoji", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --writing-font: "Literata", "MW Symbols", "MW Emoji", Georgia, serif;
+  --ui-font: "Inter", "MW Symbols", "MW Emoji", system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius: 6px;
   --shadow: 0 1px 2px rgba(15, 15, 15, 0.06), 0 6px 24px rgba(15, 15, 15, 0.1);
   color-scheme: light;
@@ -370,6 +370,8 @@ kbd { font: 11px var(--ui-font); color: var(--muted); }
 .emoji-anchor { position: relative; display: inline-flex; }
 .emoji-picker { width: 296px; padding: 0; cursor: default; }
 .emoji-search { padding: 7px 7px 4px; }
+.emoji-search .segmented { display: flex; margin-bottom: 6px; }
+.emoji-search .segmented button { flex: 1; padding: 3px 10px; font-size: 13px; }
 .emoji-search input {
   width: 100%; height: 28px; padding: 0 9px; border: 1px solid var(--border); border-radius: 6px;
   background: var(--bg); color: var(--text); font: inherit; font-size: 13px; outline: none;
@@ -642,7 +644,7 @@ mark, .search-hit { background: rgba(255, 196, 0, 0.35); color: inherit; border-
 .break-own .mode-notes .el-divider::after { content: var(--break, ""); border: 0; top: 0; text-align: center; color: var(--muted); }
 .break-img .mode-notes .el-divider::after { height: 1.4em; background: var(--break-img) center / contain no-repeat; }
 .mw-editor .el-scene_break, .mw-editor .el-divider { cursor: pointer; }
-.break-panel { width: max-content; }
+.panel.break-panel { width: max-content; }
 .mode-prose .el-centered { text-align: center; margin-top: 0.85em; }
 /* A typed title page: a tab splits a line into columns, so show it as a wide gap. */
 .tmpl-title-page p { white-space: pre-wrap; tab-size: 8; }

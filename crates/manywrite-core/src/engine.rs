@@ -54,6 +54,12 @@ const BUNDLED_FONTS: &[&[u8]] = &[
     include_bytes!("../fonts/BebasNeue-Regular.ttf"),
     include_bytes!("../fonts/PermanentMarker-Regular.ttf"),
     include_bytes!("../fonts/SpecialElite-Regular.ttf"),
+    // The backup for letters the script and zine fonts lack (Greek, arrows…), as wide as
+    // Courier Prime so page counts stay put. SIL OFL 1.1; cut down to Latin, Greek and symbols.
+    include_bytes!("../fonts/Cousine-Regular.ttf"),
+    include_bytes!("../fonts/Cousine-Bold.ttf"),
+    include_bytes!("../fonts/Cousine-Italic.ttf"),
+    include_bytes!("../fonts/Cousine-BoldItalic.ttf"),
     // Emoji in every format (SIL OFL 1.1). Monochrome, so it prints as black
     // and white like the rest of the page.
     include_bytes!("../fonts/NotoEmoji-Regular.ttf"),
@@ -396,6 +402,19 @@ impl Engine {
             }
         });
         Some(out)
+    }
+
+    /// The letters on a page with the font each is drawn in, and whether that font has it (if not, it prints as an empty box).
+    pub fn page_fonts(&self, index: usize) -> Vec<(String, String, bool)> {
+        let mut out = Vec::new();
+        if let Some(page) = self.doc.as_ref().and_then(|d| d.pages().get(index)) {
+            walk(&page.frame, Point::zero(), &mut |_, item| {
+                if let FrameItem::Text(t) = item {
+                    out.push((t.text.to_string(), t.font.info().family.clone(), t.glyphs.iter().all(|g| g.id != 0)));
+                }
+            });
+        }
+        out
     }
 
     /// Export the last successful compile to PDF.

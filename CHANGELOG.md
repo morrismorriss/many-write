@@ -6,12 +6,14 @@ What's new in Many Write, newest version first.
 
 ### Added
 
+- Type `/symbol`, `/greek` or `/accent` to pick a Greek letter, an accented letter or a sign such as —, €, ° or © by name. It works in every format, and in titles and names too (so does `/emoji`). Arrow keys move around the picker.
 - Click a scene break to choose how it looks: asterisks, stars, a line, hearts or your own picture. Articles, essays and documents have the same choices as books. The choice applies to the whole project.
 - **New from template…** asks for a project name before anything is made. It starts with the template's name, and says so if a name can't be used or is already taken.
 - If part of the window stops working, the rest keeps going. Many Write saves what you typed first, then tells you what happened and whether everything is saved. You can try again, go back to your projects, or copy the error details to report the problem. The details hold none of your writing and no folder names, and nothing is sent anywhere.
 
 ### Fixed
 
+- Greek letters, arrows and other signs that a script or zine font lacks are now drawn in one matching font. In scripts they are as wide as the other letters, so they don't change where lines break.
 - Your own scene break picture is now used in Word files and e-books too, which used to show asterisks. If the picture's file is missing, you get asterisks instead of a preview that stops working.
 - A divider in a document is now a line in Word files and e-books, as on the page. It used to become asterisks.
 - Enter on a heading now always leads to text, never to a second heading. At the end of a heading it starts a normal line. In the middle, the second half becomes text. At the start, it opens an empty line of text above. This also fixes Heading 1 in books and articles, where every Enter made another heading.

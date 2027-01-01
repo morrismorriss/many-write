@@ -11,6 +11,7 @@ import { openUrl } from "../lib/backend";
 import { inTextCitation, noteEntry, sourceLabel, sourceMatches, type CitationStyle, type ReferenceStyle, type Source } from "../formats/citations";
 import { cueFollows, gridCells, gridStyle, isSpeechType, joinColumn, MAX_TOGETHER, normalizeSim, simRowAt, speakerGroupAt, type SimLine } from "../formats/simultaneous";
 import { newId } from "../project/model";
+import { pickerCommand, symbolGroup } from "../components/symbolData";
 
 // --------------------------------------------------------------- schema
 
@@ -541,8 +542,8 @@ export interface ScriptKeysOptions {
   onCite?: (id: string) => void;
   /** "/note": ask the writer for the text of a new note. */
   requestNote?: () => void;
-  /** "/emoji": ask the writer for an emoji to put at the cursor. */
-  requestEmoji?: () => void;
+  /** "/emoji" or "/symbol": ask the writer for a character to put at the cursor. `group`: the symbols to show first. */
+  requestEmoji?: (kind: "emoji" | "symbol", group?: string) => void;
   /** A remembered source was cited as a note: its text is ready to store. */
   addNote?: (id: string, runs: Run[]) => void;
   /** A word about what just happened, e.g. that six is the most who can speak at once. */
@@ -555,7 +556,9 @@ const CITE_WORDS = ["citation", "cite", "source", "reference", "mla", "chicago",
 const TOGETHER_WORDS = ["simultaneous", "together", "dual", "duet", "unison", "speak at once", "at once", "sim"];
 
 /** "/emoji": offered in every format. */
-const EMOJI_WORDS = ["emoji", "emoticon", "smiley", "face", "icon", "symbol"];
+const EMOJI_WORDS = ["emoji", "emoticon", "smiley", "face", "icon"];
+/** "/symbol": Greek, accented letters and signs, in every format. */
+const SYMBOL_WORDS = ["symbol", "special", "greek", "accent", "accented", "punctuation", "money", "currency", "math", "marks"];
 
 export interface SearchHighlight {
   re: RegExp;
@@ -584,6 +587,9 @@ function slashItems(
   const emoji: MenuItem = { label: "Emoji…", value: "emoji" };
   if (!q) items.push(emoji);
   else if (EMOJI_WORDS.some((w) => w.startsWith(q))) items.unshift(emoji);
+  const symbols: MenuItem = { label: "Symbols…", value: "symbol", hint: "Greek, é" };
+  if (!q) items.push(symbols);
+  else if (SYMBOL_WORDS.some((w) => w.startsWith(q))) items.unshift(symbols);
   if (!cite) return items;
   // "/cite" offers a new citation first, then every source cited before, newest first.
   const citeWord = !!q && CITE_WORDS.some((w) => w.startsWith(q));
@@ -744,9 +750,10 @@ function choose(view: EditorView, info: PopupInfo, i: number, opts: ScriptKeysOp
       startTogether(view, opts.notify);
       return true;
     }
-    if (item.value === "emoji") {
+    if (item.value === "emoji" || item.value === "symbol") {
+      const typed = view.state.doc.textBetween(info.from + 1, info.to).trim();
       view.dispatch(tr);
-      opts.requestEmoji?.();
+      opts.requestEmoji?.(item.value, item.value === "symbol" ? symbolGroup(typed) : undefined);
       return true;
     }
     if (item.value === "song" && tr.selection.$from.parent.textContent.trim()) {
@@ -1235,6 +1242,13 @@ export const ScriptKeys = Extension.create<ScriptKeysOptions>({
                 joinCue(view, $from.before(), options.notify);
                 return true;
               }
+            }
+            // "caf/accent": in the middle of a word there is no menu, so the command itself opens the picker.
+            const cmd = /(^|\s)[\p{L}\p{N}]+\/\p{L}+$/u.test(before + text) ? pickerCommand(before + text) : null;
+            if (cmd && options.requestEmoji) {
+              view.dispatch(state.tr.delete(from - (cmd.length - text.length), from));
+              options.requestEmoji(cmd.kind, cmd.group);
+              return true;
             }
             // "/" opens the block menu at the start of a line or after a space.
             if (text === "/" && (before === "" || /\s$/.test(before))) {

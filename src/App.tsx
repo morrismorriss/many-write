@@ -6,6 +6,7 @@ import { ThemeBuilder } from "./components/ThemeBuilder";
 import { confirmFirst } from "./components/Confirm";
 import { appPaths, isTauri, openWindow, permit, pickDone, pickFile, pickFolder } from "./lib/backend";
 import { loadEmojiFont } from "./lib/emojiFont";
+import { FieldPicker } from "./components/FieldPicker";
 import { leaveProject, session } from "./lib/session";
 import { ImportDialog } from "./components/ImportDialog";
 import { ImportTemplateDialog } from "./components/ImportTemplateDialog";
@@ -225,6 +226,7 @@ export function App() {
           void saveSettingNow({ projectsFolder: f }).catch(() => {});
         }} />
       )}
+      <FieldPicker />
       {importing && (
         <ImportDialog
           path={importing}

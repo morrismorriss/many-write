@@ -4,8 +4,10 @@
 
 // A text box's lines sit exactly 1.2em apart (as in the editor), with the
 // first baseline 0.9em down, whatever the font's own metrics say.
+// What the box's font lacks (most have no Greek) is drawn in Cousine.
 #let zine-text(style, alignment, body) = {
-  set text(..style, top-edge: 0.9em, bottom-edge: -0.3em)
+  let style = (font: "Libertinus Serif") + style
+  set text(..style, font: (style.font, "Cousine"), top-edge: 0.9em, bottom-edge: -0.3em)
   set par(justify: false, leading: 0em, spacing: 0em)
   align(alignment, body)
 }

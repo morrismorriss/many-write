@@ -604,3 +604,52 @@ fn scene_breaks_look_as_chosen_on_the_page() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Every symbol the picker offers (src/components/symbols.json), in regular, bold and italic.
+#[test]
+fn every_symbol_prints_in_every_format() {
+    let list: Vec<serde_json::Value> = serde_json::from_str(include_str!("../../../src/components/symbols.json")).unwrap();
+    let symbols: Vec<String> = list.iter().map(|s| s["c"].as_str().unwrap().to_string()).collect();
+    assert!(symbols.len() > 120);
+    let lines: String = symbols.iter().map(|s| format!("#[{s}] *#[{s}]* _#[{s}]_ ")).collect();
+    let mut sources: Vec<(String, String)> = [("stage-play", "dialogue"), ("screenplay", "action"), ("book", "paragraph"), ("article", "paragraph"), ("essay", "paragraph"), ("document", "paragraph"), ("poem", "line")]
+        .iter()
+        .map(|(t, kind)| (t.to_string(), format!("#import \"/mw/{t}.typ\": *\n#show: conf.with(title: \"T\", title-page: false)\n#el(\"{kind}\", none)[{lines}]\n")))
+        .collect();
+    for font in ["Libertinus Serif", "Courier Prime", "Work Sans", "Playfair Display", "Bebas Neue", "Permanent Marker", "Special Elite"] {
+        sources.push((format!("zine in {font}"), format!("#import \"/mw/zine.typ\": *\n#zine-text((font: \"{font}\", size: 9pt), left)[{lines}]\n")));
+    }
+    for (name, src) in sources {
+        let mut engine = Engine::new();
+        let report = engine.compile(&src, &[]);
+        assert!(report.ok, "{name}: {:?}", report.errors);
+        let drawn: Vec<_> = (0..engine.page_count()).flat_map(|i| engine.page_fonts(i)).collect();
+        let text: String = drawn.iter().map(|d| d.0.as_str()).collect();
+        for s in &symbols {
+            assert!(text.matches(s.as_str()).count() >= 3, "{name}: {s} is not on the page");
+        }
+        for (text, font, whole) in &drawn {
+            assert!(whole, "{name}: an empty box for {text:?} in {font}");
+            let script = name == "stage-play" || name == "screenplay";
+            assert!(!script || font == "Courier Prime" || font == "Cousine", "{name}: {text:?} is in {font}, which is not as wide as Courier Prime");
+        }
+        assert!(engine.pdf().unwrap().starts_with(b"%PDF"));
+    }
+}
+
+/// A script full of Greek breaks its lines and pages exactly where the same script in Latin letters does.
+#[test]
+fn symbols_keep_a_scripts_page_count() {
+    for template in ["stage-play", "screenplay"] {
+        let pages = |from: char, to: char| {
+            let items: Vec<_> = play_items().into_iter().map(|(k, t)| (k, if k == "dialogue" { t.replace(from, &to.to_string()) } else { t })).collect();
+            let (src, els) = build(&format!("#import \"/mw/{template}.typ\": *\n#show: conf.with(title: \"T\", title-page: false)\n"), &items);
+            let mut engine = Engine::new();
+            assert!(engine.compile(&src, &els).ok);
+            (0..engine.page_count()).map(|i| engine.page_text(i).unwrap().replace(to, &from.to_string()).replace(' ', "")).collect::<Vec<_>>()
+        };
+        for (from, to) in [('o', 'ω'), ('e', '→'), ('t', '≈')] {
+            assert_eq!(pages(from, from), pages(from, to), "{template} with {to}");
+        }
+    }
+}

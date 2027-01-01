@@ -4,6 +4,7 @@ import { crc32 } from "node:zlib";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { inflateRawSync } from "node:zlib";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 export const URL = process.env.MW_URL ?? "http://localhost:1420";
@@ -93,4 +94,19 @@ export async function finish() {
   await browser.close();
   console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
   process.exit(failures ? 1 : 0);
+}
+
+/** The files in a .docx or .epub, by name. */
+export function unzip(file) {
+  const b = fs.readFileSync(file);
+  const out = {};
+  for (let at = 0; b.readUInt32LE(at) === 0x04034b50; ) {
+    const size = b.readUInt32LE(at + 18);
+    const n = b.readUInt16LE(at + 26);
+    const start = at + 30 + n + b.readUInt16LE(at + 28);
+    const data = b.subarray(start, start + size);
+    out[b.toString("utf8", at + 30, at + 30 + n)] = b.readUInt16LE(at + 8) ? inflateRawSync(data) : data;
+    at = start + size;
+  }
+  return out;
 }

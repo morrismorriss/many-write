@@ -7,7 +7,7 @@ import HardBreak from "@tiptap/extension-hard-break";
 import { ElementNode, ImageNode, NoteRefNode, ScriptDocument, ScriptKeys, UnderlineMark, blocksToContent, docToBlocks, insertCitation, insertEmoji, insertNoteRef, setLineType, type SearchHighlight } from "./extensions";
 import { CitationDialog } from "../components/CitationDialog";
 import { NoteDialog } from "../components/NoteDialog";
-import { EmojiPopover, type EmojiPoint } from "../components/EmojiPicker";
+import { EmojiPopover, type EmojiPoint, type PickerKind } from "../components/EmojiPicker";
 import { SceneBreakPopover } from "../components/SceneBreaks";
 import { defaultSceneBreak, newId, roleOf } from "../project/model";
 import { elementLabel, hasType, type ElementType, type Template } from "../formats/templates";
@@ -59,7 +59,7 @@ function extensions(
     citations?: () => boolean;
     requestCitation?: () => void;
     requestNote?: () => void;
-    requestEmoji?: () => void;
+    requestEmoji?: (kind: PickerKind, group?: string) => void;
   },
 ) {
   return [
@@ -142,12 +142,12 @@ export function EditorPane({ store, docId, template, onCursor, header, guides = 
     return blocksToContent(blocks.length || !h?.type ? blocks : [{ type: h.type, runs: [] }], template);
   };
 
-  /** "/emoji": the picker opens under the caret. */
-  const openEmoji = () => {
+  /** "/emoji" and "/symbol": the picker opens under the caret. */
+  const openEmoji = (kind: PickerKind, group?: string) => {
     const view = editorRef.current?.view;
     if (!view) return;
     const c = view.coordsAtPos(view.state.selection.from);
-    setEmojiAt({ top: c.bottom + 4, left: c.left });
+    setEmojiAt({ top: c.bottom + 4, left: c.left, kind, group });
   };
 
   const editor = useEditor({
@@ -349,11 +349,11 @@ export function NotesEditor({ store, nodeId, markdown, template, spellcheck, onC
   const [emojiAt, setEmojiAt] = useState<EmojiPoint | null>(null);
   const editorRef = useRef<Editor | null>(null);
   /** The picker opens under the caret, the only place notes have to hang it from. */
-  const openEmoji = () => {
+  const openEmoji = (kind: PickerKind, group?: string) => {
     const view = editorRef.current?.view;
     if (!view) return;
     const c = view.coordsAtPos(view.state.selection.from);
-    setEmojiAt({ top: c.bottom + 4, left: c.left });
+    setEmojiAt({ top: c.bottom + 4, left: c.left, kind, group });
   };
   const editor = useEditor({
     // eslint-disable-next-line react-hooks/refs -- the callbacks only read the refs later, on editor events

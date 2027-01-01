@@ -5,7 +5,7 @@
 
 #let conf(
   title: none, subtitle: none, author: none, contact: none, date: none, title-page: true,
-  font: "Courier Prime", paper: "us-letter",
+  font: ("Courier Prime", "Cousine"), paper: "us-letter",
   page-fill: white, text-fill: black,
   revision: none, cover: none,
   body,

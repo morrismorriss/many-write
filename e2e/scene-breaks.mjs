@@ -2,25 +2,10 @@
 // Same environment as smoke.mjs.
 import fs from "node:fs";
 import path from "node:path";
-import { inflateRawSync } from "node:zlib";
-import { DIR, SHOTS, create, finish, ok, open, read, sleep } from "./helpers.mjs";
+import { DIR, SHOTS, create, finish, ok, open, read, sleep, unzip } from "./helpers.mjs";
 
 const { page, answer, type } = await open();
 
-/** The files in a .docx or .epub, by name. */
-function unzip(file) {
-  const b = fs.readFileSync(file);
-  const out = {};
-  for (let at = 0; b.readUInt32LE(at) === 0x04034b50; ) {
-    const size = b.readUInt32LE(at + 18);
-    const n = b.readUInt16LE(at + 26);
-    const start = at + 30 + n + b.readUInt16LE(at + 28);
-    const data = b.subarray(start, start + size);
-    out[b.toString("utf8", at + 30, at + 30 + n)] = b.readUInt16LE(at + 8) ? inflateRawSync(data) : data;
-    at = start + size;
-  }
-  return out;
-}
 async function exportAs(format, file) {
   answer.path = file;
   await page.getByTestId("file-btn").click();
