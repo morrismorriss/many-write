@@ -81,6 +81,22 @@ export function join(...parts: string[]): string {
   return normalize(parts.filter(Boolean).join("/").replace(/\/{2,}/g, "/"));
 }
 
+/**
+ * Ask "are you sure?" and wait for the answer. Always use this, not `window.confirm`:
+ * in the desktop app that returns a promise, which counts as "yes" before anyone answers.
+ * If the question cannot be shown, the answer is no.
+ */
+export async function confirmFirst(message: string): Promise<boolean> {
+  // eslint-disable-next-line no-restricted-properties -- a browser waits for the answer
+  if (!isTauri) return window.confirm(message);
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return (await invoke("plugin:dialog|message", { message, title: "Many Write", kind: "warning", buttons: "OkCancel" })) === "Ok";
+  } catch {
+    return false;
+  }
+}
+
 export async function pickFolder(title: string, defaultPath?: string): Promise<string | null> {
   if (isTauri) {
     const { open } = await import("@tauri-apps/plugin-dialog");
