@@ -4,6 +4,24 @@ What's new in Many Write, newest version first.
 
 ## [Unreleased]
 
+### Added
+
+- **Print…** now asks whether to print everything or only the open scene or chapter. For a zine, it tells you which edge to flip the paper on. It is in the Export menu too, and if printing fails it offers a PDF instead.
+- **Save as…** in the File menu (Ctrl+Shift+S, or ⇧⌘S on a Mac) copies the whole project under a new name and opens the copy. The original stays as it was, and a button in the message takes you back to it.
+- Right-click a scene or chapter in the binder and choose **Save a copy…** to put a copy right below it.
+- Type `/symbol`, `/greek` or `/accent` to pick a Greek letter, an accented letter or a sign such as —, €, ° or © by name. It works in every format, and in titles and names too (so does `/emoji`). Arrow keys move around the picker.
+- Click a scene break to choose how it looks: asterisks, stars, a line, hearts or your own picture. Articles, essays and documents have the same choices as books. The choice applies to the whole project.
+- **New from template…** asks for a project name before anything is made. It starts with the template's name, and says so if a name can't be used or is already taken.
+- If part of the window stops working, the rest keeps going. Many Write saves what you typed first, then tells you what happened and whether everything is saved. You can try again, go back to your projects, or copy the error details to report the problem. The details hold none of your writing and no folder names, and nothing is sent anywhere.
+
+### Fixed
+
+- Words typed while you switch projects, close a project or quit are no longer lost. Typing at that moment could also bring up a "Close without saving?" question when nothing was wrong.
+- Greek letters, arrows and other signs that a script or zine font lacks are now drawn in one matching font. In scripts they are as wide as the other letters, so they don't change where lines break.
+- Your own scene break picture is now used in Word files and e-books too, which used to show asterisks. If the picture's file is missing, you get asterisks instead of a preview that stops working.
+- A divider in a document is now a line in Word files and e-books, as on the page. It used to become asterisks.
+- Enter on a heading now always leads to text, never to a second heading. At the end of a heading it starts a normal line. In the middle, the second half becomes text. At the start, it opens an empty line of text above. This also fixes Heading 1 in books and articles, where every Enter made another heading.
+
 ### Security
 
 - Many Write now only reads and saves files and folders you have chosen, not anything on your computer. Your projects folder and the projects in your Recent list keep opening as before. If you type a new folder into a "Save in" box, or open an older project from somewhere else, you are asked once and the answer is remembered. Shortcut links (symlinks) inside a project that lead out of it are no longer followed.

@@ -187,6 +187,22 @@ pub struct ProjectFileInput {
     pub content: String,
 }
 
+/// What already has the name `path` would get, also when only the capitals differ: Mac and
+/// Windows treat those as one file, so a project made on Linux must not rely on them.
+pub fn taken(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_string_lossy().to_lowercase();
+    if let Some(found) = fs::read_dir(path.parent()?)
+        .ok()?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .find(|n| n.to_lowercase() == name)
+    {
+        return Some(found);
+    }
+    // Accents can be stored in two ways; the disk itself knows both.
+    path.exists().then(|| path.file_name().unwrap_or_default().to_string_lossy().into_owned())
+}
+
 /// Create a new project folder without ever replacing an existing path.
 pub fn create_project(
     root: &Path,
@@ -236,6 +252,9 @@ pub fn create_project(
             return Err(format!("Duplicate project path: {}", file.path));
         }
     }
+    if let Some(name) = taken(root) {
+        return Err(format!("Could not create new project folder: there is already a “{name}” here. Choose another name."));
+    }
     fs::create_dir(root).map_err(|e| {
         format!(
             "Could not create new project folder {}: {e}",
@@ -272,6 +291,77 @@ pub fn create_project(
                 root.display()
             )),
         };
+    }
+    Ok(())
+}
+
+/// What a copy of a project leaves behind: deleted things and old exports.
+const NOT_COPIED: [&str; 2] = [".trash", "exports"];
+
+/// Copy a whole project folder to a new one, with `project` as its project.json. Never
+/// replaces or adds to an existing folder; a copy that fails partway is removed again. The
+/// project itself is only read. `allowed` says whether a link may be followed; the number of
+/// things left out because of it is returned.
+pub fn copy_project(from: &Path, to: &Path, project: &str, allowed: &dyn Fn(&Path) -> bool) -> Result<usize, String> {
+    if let Some(name) = taken(to) {
+        return Err(format!("There is already a “{name}” here. Choose another name."));
+    }
+    let real = |p: &Path| p.canonicalize().map_err(|e| format!("Could not open {}: {e}", p.display()));
+    let source = real(from)?;
+    if real(to.parent().ok_or("Choose a folder to save in.")?)?.starts_with(&source) {
+        return Err("The copy can’t be inside the project itself. Choose another folder.".into());
+    }
+    fs::create_dir(to).map_err(|e| format!("Could not create {}: {e}", to.display()))?;
+    let mut left = 0;
+    let result = copy_dir(&source, to, true, &mut vec![source.clone()], allowed, &mut left).and_then(|()| {
+        // Last, so an unfinished copy is never taken for a project.
+        write(&to.join("project.json"), project.as_bytes(), None, false).map(|_| ())
+    });
+    if let Err(error) = result {
+        return Err(match fs::remove_dir_all(to) {
+            Ok(()) => format!("{error}. Nothing was copied."),
+            Err(e) => format!("{error}. The unfinished copy {} could not be removed: {e}", to.display()),
+        });
+    }
+    Ok(left)
+}
+
+fn copy_dir(from: &Path, to: &Path, top: bool, inside: &mut Vec<PathBuf>, allowed: &dyn Fn(&Path) -> bool, left: &mut usize) -> Result<(), String> {
+    let list = |e: std::io::Error| format!("Could not read {}: {e}", from.display());
+    for entry in fs::read_dir(from).map_err(list)? {
+        let entry = entry.map_err(list)?;
+        let name = entry.file_name();
+        if top && (name == "project.json" || NOT_COPIED.iter().any(|n| name == *n)) {
+            continue;
+        }
+        let (path, dest) = (entry.path(), to.join(&name));
+        let failed = |e: std::io::Error| format!("Could not copy {}: {e}", path.display());
+        let mut kind = entry.file_type().map_err(failed)?;
+        if kind.is_symlink() {
+            // A link is copied as what it leads to, if the writer approved that and it is there.
+            match fs::metadata(&path) {
+                Ok(m) if allowed(&path) => kind = m.file_type(),
+                _ => {
+                    *left += 1;
+                    continue;
+                }
+            }
+        }
+        if kind.is_dir() {
+            let real = path.canonicalize().map_err(failed)?;
+            if inside.contains(&real) {
+                *left += 1; // a link back to a folder it is in
+                continue;
+            }
+            fs::create_dir(&dest).map_err(failed)?;
+            inside.push(real);
+            copy_dir(&path, &dest, false, inside, allowed, left)?;
+            inside.pop();
+        } else if kind.is_file() {
+            fs::copy(&path, &dest).map_err(failed)?;
+        } else {
+            return Err(format!("Could not copy {}: it is not an ordinary file", path.display()));
+        }
     }
     Ok(())
 }
@@ -472,6 +562,87 @@ mod tests {
         d
     }
 
+    fn project_to_copy(name: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("mw-copy-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let from = dir.join("Play");
+        for (path, text) in [("project.json", "{\"id\":\"old\"}"), ("manuscript/01-act/01-scene.md", "Words"), ("notes/scene.md", "Note"), ("assets/a.png", "PNG"), ("assets/exports/kept.png", "PNG"), (".trash/gone.md", "Gone"), ("exports/Play.pdf", "PDF")] {
+            fs::create_dir_all(from.join(path).parent().unwrap()).unwrap();
+            fs::write(from.join(path), text).unwrap();
+        }
+        fs::create_dir_all(from.join("research")).unwrap();
+        (dir, from)
+    }
+
+    fn all_files(root: &Path) -> Vec<(String, Vec<u8>)> {
+        let mut out = Vec::new();
+        for e in fs::read_dir(root).unwrap().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if e.path().is_dir() {
+                out.push((format!("{name}/"), Vec::new()));
+                out.extend(all_files(&e.path()).into_iter().map(|(n, d)| (format!("{name}/{n}"), d)));
+            } else if e.path().is_file() {
+                out.push((name, fs::read(e.path()).unwrap()));
+            }
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn copies_a_whole_project_and_leaves_it_alone() {
+        let (dir, from) = project_to_copy("whole");
+        let before = all_files(&from);
+        let to = dir.join("Play 2");
+        assert_eq!(copy_project(&from, &to, "{\"id\":\"new\"}", &|_| false).unwrap(), 0);
+        assert_eq!(all_files(&from), before);
+        let copy = all_files(&to);
+        let get = |n: &str| copy.iter().find(|(name, _)| name == n).map(|(_, d)| String::from_utf8_lossy(d).into_owned());
+        assert_eq!(get("project.json").as_deref(), Some("{\"id\":\"new\"}"));
+        for (n, d) in &before {
+            let left_out = n.starts_with(".trash") || n.starts_with("exports") || n == "project.json";
+            assert_eq!(copy.iter().any(|(m, e)| m == n && e == d), !left_out, "{n}");
+        }
+        fs::write(to.join("manuscript/01-act/01-scene.md"), "Changed").unwrap();
+        assert_eq!(all_files(&from), before);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_copy_never_goes_over_or_into_something() {
+        let (dir, from) = project_to_copy("taken");
+        fs::create_dir_all(dir.join("Other")).unwrap();
+        fs::write(dir.join("Other/mine.md"), "Mine").unwrap();
+        for name in ["Other", "OTHER", "Play"] {
+            assert!(copy_project(&from, &dir.join(name), "{}", &|_| true).unwrap_err().contains("Choose another name"), "{name}");
+        }
+        assert_eq!(all_files(&dir.join("Other")), vec![("mine.md".to_string(), b"Mine".to_vec())]);
+        assert!(copy_project(&from, &from.join("research/Copy"), "{}", &|_| true).unwrap_err().contains("inside the project"));
+        assert!(!from.join("research/Copy").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_that_fails_is_removed_and_links_are_checked() {
+        use std::os::unix::{fs::symlink, net::UnixListener};
+        let (dir, from) = project_to_copy("fails");
+        fs::write(dir.join("outside.txt"), "Secret").unwrap();
+        symlink(dir.join("outside.txt"), from.join("research/link.txt")).unwrap();
+        symlink(&from, from.join("research/loop")).unwrap();
+        // Not approved: left out. Approved: its contents are copied. A loop never is.
+        assert_eq!(copy_project(&from, &dir.join("No"), "{}", &|_| false).unwrap(), 2);
+        assert!(!dir.join("No/research/link.txt").exists());
+        assert_eq!(copy_project(&from, &dir.join("Yes"), "{}", &|_| true).unwrap(), 1);
+        assert!(!dir.join("Yes/research/link.txt").is_symlink());
+        assert_eq!(fs::read_to_string(dir.join("Yes/research/link.txt")).unwrap(), "Secret");
+        let _socket = UnixListener::bind(from.join("zz.sock")).unwrap();
+        let error = copy_project(&from, &dir.join("Half"), "{}", &|_| true).unwrap_err();
+        assert!(error.contains("zz.sock") && error.contains("Nothing was copied"), "{error}");
+        assert!(!dir.join("Half").exists() && from.join("manuscript/01-act/01-scene.md").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn moves_a_whole_folder_to_a_new_place() {
         let d = tmp("whole");
@@ -506,6 +677,20 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("Could not create new project folder"));
         assert_eq!(fs::read_to_string(root.join("project.json")).unwrap(), "original");
+    }
+
+    #[test]
+    fn a_name_that_differs_only_in_capitals_is_taken() {
+        let d = tmp("taken");
+        fs::create_dir_all(d.join("Night Garden")).unwrap();
+        fs::write(d.join("Night Garden/note.md"), "keep").unwrap();
+        assert_eq!(taken(&d.join("night garden")).as_deref(), Some("Night Garden"));
+        assert_eq!(taken(&d.join("Night Gardens")), None);
+        assert_eq!(taken(&d.join("No such folder/Night Garden")), None);
+        let error = create_project(&d.join("NIGHT GARDEN"), &[], &[]).unwrap_err();
+        assert!(error.contains("already a “Night Garden”"), "{error}");
+        assert_eq!(fs::read_to_string(d.join("Night Garden/note.md")).unwrap(), "keep");
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
     }
 
     #[test]

@@ -6,6 +6,7 @@ import { blockText, isBubble, underlineEdgesOutside } from "./markdown";
 import { opensRow } from "./simultaneous";
 import { linesOf } from "./tableread";
 import { columnsOf, findTitlePages, titlePageParts, type MatterItem } from "./titlepage";
+import { defaultSceneBreak, type SceneBreakStyle } from "../project/model";
 import { isListType, listNumbers, MAX_INDENT, type EssayStyle, type NotePlacement, type Template } from "./templates";
 
 export type ManuscriptItem =
@@ -31,13 +32,13 @@ export interface ProjectMeta {
   sceneNewPage?: boolean;
   /** Scripts: a cue repeated after a direction, with no other speaker between, gets (CONT'D). */
   autoContd?: boolean;
-  /** Books only: the scene break divider. */
-  sceneBreak?: { style: "asterisks" | "line" | "hearts" | "image"; image?: string };
+  /** Books, articles, essays and documents: how scene breaks are drawn. */
+  sceneBreak?: { style: SceneBreakStyle; image?: string };
 }
 
 /** The text a scene break shows where a picture can't be used (editor, Word, EPUB). */
 export function sceneBreakText(style: string | undefined): string {
-  return style === "hearts" ? "♥   ♥   ♥" : style === "line" ? "⸻" : "*   *   *";
+  return style === "hearts" ? "♥   ♥   ♥" : style === "stars" ? "★   ★   ★" : style === "line" ? "⸻" : "*   *   *";
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -218,7 +219,7 @@ export function generateTypst(template: Template, meta: ProjectMeta, items: Manu
     `title-page: ${meta.titlePage ? "true" : "false"}`,
   ];
   if (template.id !== "book") confArgs.push(`paper: ${str(meta.paper || "us-letter")}`);
-  if (template.id === "book" && meta.sceneBreak) {
+  if (meta.sceneBreak && (template.id === "book" || meta.sceneBreak.style !== defaultSceneBreak(template.id))) {
     const { style, image } = meta.sceneBreak;
     const useImage = style === "image" && !!image;
     confArgs.push(`scene-break: ${str(useImage ? "image" : style === "image" ? "asterisks" : style)}`);

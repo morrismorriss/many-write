@@ -138,3 +138,31 @@ it("never imports over files that are already in a folder", async () => {
 it("keeps a project called “..” inside the projects folder", async () => {
   expect(await createProject("/projects/Many Write", "..", "stage-play", "")).toBe("/projects/Many Write/Untitled");
 });
+
+describe("typing while the project closes", () => {
+  it("saves words typed during the last save", async () => {
+    const { store, scene } = await openStore();
+    const path = store.pathOf(scene)!;
+    store.updateDoc(scene, blocks("One."));
+    during("write", (p) => p === path, () => store.updateDoc(scene, blocks("One. Two.")));
+    await store.close();
+    expect(files.get(path)).toBe("One. Two.\n");
+  });
+
+  it("saves notes typed during the last save", async () => {
+    const { store, scene } = await openStore();
+    store.updateNotes(scene, "one");
+    during("write", (p) => p.includes("/notes/"), () => store.updateNotes(scene, "one two"));
+    await store.close();
+    expect(files.get(store.notesPath(scene)!)).toBe("one two");
+  });
+
+  it("still closes when nothing can be saved", async () => {
+    const { store, scene } = await openStore();
+    store.updateDoc(scene, blocks("One."));
+    store.updateNotes(scene, "one");
+    vi.spyOn(fsApi, "write").mockRejectedValue(new Error("disk full"));
+    await store.close();
+    expect(store.isDirty()).toBe(true);
+  });
+});

@@ -6,6 +6,7 @@ import { pickDone, pickFile } from "../lib/backend";
 import { confirmFirst } from "./Confirm";
 import { planImport } from "../project/importers";
 import { Popover } from "./Popover";
+import { SaveCopyDialog } from "./SaveAsDialog";
 import {
   ArchiveIcon,
   BINDER_ICONS,
@@ -82,6 +83,22 @@ export function Binder({ store }: { store: ProjectStore }) {
   /** Where a Shift-click range starts. */
   const [rangeFrom, setRangeFrom] = useState<string | null>(store.selectedId);
   /** The icon picker: the rows it changes and the icon it hangs from. */
+  /** The row that was right-clicked, and the one a copy is being made of. */
+  const [menuFor, setMenuFor] = useState<{ node: BinderNode; anchor: RefObject<HTMLElement | null> } | null>(null);
+  const [copying, setCopying] = useState<BinderNode | null>(null);
+  const rowMenu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuFor) return;
+    rowMenu.current?.querySelector("button")?.focus();
+    const down = (e: MouseEvent) => !rowMenu.current?.contains(e.target as Node) && setMenuFor(null);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setMenuFor(null);
+    window.addEventListener("mousedown", down);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("mousedown", down);
+      window.removeEventListener("keydown", key);
+    };
+  }, [menuFor]);
   const [iconFor, setIconFor] = useState<{ ids: string[]; anchor: RefObject<HTMLElement | null>; current?: string } | null>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   // The icon picker closes on a click elsewhere or Escape.
@@ -261,6 +278,11 @@ export function Binder({ store }: { store: ProjectStore }) {
           onDrop={onDrop}
           onClick={(e) => onRowClick(e, node)}
           onDoubleClick={() => setEditing(node.id)}
+          onContextMenu={(e) => {
+            if (editing === node.id || missing || store.single || (isFolder && !chapterFolder)) return;
+            e.preventDefault();
+            setMenuFor({ node, anchor: { current: e.currentTarget } });
+          }}
           title={missing ? "This file is missing on disk." : conflictOf ? `A sync service made this conflict copy of “${conflictOf}”. Compare the two, keep what you need and delete the other.` : undefined}
           data-testid={`binder-${node.title}`}
         >
@@ -500,6 +522,21 @@ export function Binder({ store }: { store: ProjectStore }) {
           </section>
         );
       })}
+      {menuFor && (
+        <Popover anchor={menuFor.anchor} panelRef={rowMenu} data-testid="row-menu">
+          <button
+            className="menu-item"
+            data-testid="save-copy"
+            onClick={() => {
+              setCopying(menuFor.node);
+              setMenuFor(null);
+            }}
+          >
+            Save a copy…
+          </button>
+        </Popover>
+      )}
+      {copying && <SaveCopyDialog store={store} node={copying} onClose={() => setCopying(null)} />}
       {iconFor && (
         <Popover anchor={iconFor.anchor} panelRef={pickerRef} className="icon-picker" data-testid="icon-picker">
           <div className="icon-picker-head">{iconFor.ids.length > 1 ? `Icon for ${iconFor.ids.length} items` : "Icon"}</div>

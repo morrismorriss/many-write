@@ -60,9 +60,9 @@ export const BUILT_IN_THEMES: Theme[] = [
 ];
 
 export const FONT_STACKS: Record<WritingFont, string> = {
-  serif: `"Literata", "MW Emoji", "Iowan Old Style", Georgia, serif`,
-  sans: `"Inter", "MW Emoji", system-ui, sans-serif`,
-  mono: `"Courier Prime", "MW Emoji", "Courier New", monospace`,
+  serif: `"Literata", "MW Symbols", "MW Emoji", "Iowan Old Style", Georgia, serif`,
+  sans: `"Inter", "MW Symbols", "MW Emoji", system-ui, sans-serif`,
+  mono: `"Courier Prime", "MW Symbols", "MW Emoji", "Courier New", monospace`,
 };
 
 // ------------------------------------------------------------ colour maths

@@ -72,6 +72,10 @@ export const fsApi = {
   },
   hashes: async (paths: string[]) => paths.map((p) => (files.has(p) ? hash(files.get(p)!) : null)),
   exists: async (path: string) => files.has(path) || dirs.has(path),
+  taken: async (path: string) => {
+    const found = [...files.keys(), ...dirs].find((p) => p.toLowerCase() === path.toLowerCase());
+    return found ? found.split("/").pop()! : null;
+  },
   walk: async (root: string) => {
     const out: { path: string; isDir: boolean }[] = [];
     for (const p of [...files.keys(), ...dirs]) {
@@ -102,7 +106,25 @@ export const fsApi = {
     movePath(path, dest);
     return dest;
   },
-  createProject: async () => null,
+  copyProject: async (from: string, to: string, project: string) => {
+    if (await fsApi.taken(to)) throw new BackendError(`There is already a “${to.split("/").pop()}” here. Choose another name.`);
+    for (const p of under(from)) {
+      const rel = p.slice(from.length);
+      if (/^\/(\.trash|exports)(\/|$)/.test(rel)) continue;
+      if (files.has(p)) files.set(to + rel, files.get(p)!);
+      else ensureDir(to + rel);
+    }
+    files.set(`${to}/project.json`, project);
+    return 0;
+  },
+  createProject: async (root: string, folders: string[], list: { path: string; content: string }[]) => {
+    for (const d of folders) ensureDir(`${root}/${d}`);
+    for (const f of list) {
+      ensureDir(parentOf(`${root}/${f.path}`));
+      files.set(`${root}/${f.path}`, f.content);
+    }
+    return null;
+  },
 };
 
 /** Approvals are the Rust side's job, tested there. */

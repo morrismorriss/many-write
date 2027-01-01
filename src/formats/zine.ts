@@ -96,16 +96,16 @@ export function zineLayout(id: string | undefined): ZineLayoutInfo {
   return id && Object.hasOwn(ZINE_LAYOUTS, id) ? ZINE_LAYOUTS[id as ZineLayout] : ZINE_LAYOUTS.quarter;
 }
 
-/** The fonts a zine can use. Both are bundled with the typesetter, so the page on screen matches the print. */
+/** The fonts a zine can use. All are bundled with the typesetter, so the page on screen matches the print. */
 /** `styles: false`: the font has one style only, so bold and italic print as regular (on screen too). */
 export const ZINE_FONTS = {
-  serif: { label: "Libertinus Serif", typst: "Libertinus Serif", cssFamily: "MW Zine Serif", css: "'MW Zine Serif', 'MW Emoji', 'Literata', Georgia, serif", styles: true },
-  typewriter: { label: "Courier Prime", typst: "Courier Prime", cssFamily: "MW Zine Typewriter", css: "'MW Zine Typewriter', 'MW Emoji', 'Courier Prime', 'Courier New', monospace", styles: true },
-  sans: { label: "Work Sans", typst: "Work Sans", cssFamily: "MW Zine Sans", css: "'MW Zine Sans', 'MW Emoji', 'Inter', sans-serif", styles: true },
-  display: { label: "Playfair Display", typst: "Playfair Display", cssFamily: "MW Zine Display", css: "'MW Zine Display', 'MW Emoji', Georgia, serif", styles: true },
-  poster: { label: "Bebas Neue", typst: "Bebas Neue", cssFamily: "MW Zine Poster", css: "'MW Zine Poster', 'MW Emoji', Impact, sans-serif", styles: false },
-  marker: { label: "Permanent Marker", typst: "Permanent Marker", cssFamily: "MW Zine Marker", css: "'MW Zine Marker', 'MW Emoji', cursive", styles: false },
-  worn: { label: "Special Elite", typst: "Special Elite", cssFamily: "MW Zine Worn", css: "'MW Zine Worn', 'MW Emoji', 'Courier Prime', monospace", styles: false },
+  serif: { label: "Libertinus Serif", typst: "Libertinus Serif", cssFamily: "MW Zine Serif", css: "'MW Zine Serif', 'MW Symbols', 'MW Emoji', 'Literata', Georgia, serif", styles: true },
+  typewriter: { label: "Courier Prime", typst: "Courier Prime", cssFamily: "MW Zine Typewriter", css: "'MW Zine Typewriter', 'MW Symbols', 'MW Emoji', 'Courier Prime', 'Courier New', monospace", styles: true },
+  sans: { label: "Work Sans", typst: "Work Sans", cssFamily: "MW Zine Sans", css: "'MW Zine Sans', 'MW Symbols', 'MW Emoji', 'Inter', sans-serif", styles: true },
+  display: { label: "Playfair Display", typst: "Playfair Display", cssFamily: "MW Zine Display", css: "'MW Zine Display', 'MW Symbols', 'MW Emoji', Georgia, serif", styles: true },
+  poster: { label: "Bebas Neue", typst: "Bebas Neue", cssFamily: "MW Zine Poster", css: "'MW Zine Poster', 'MW Symbols', 'MW Emoji', Impact, sans-serif", styles: false },
+  marker: { label: "Permanent Marker", typst: "Permanent Marker", cssFamily: "MW Zine Marker", css: "'MW Zine Marker', 'MW Symbols', 'MW Emoji', cursive", styles: false },
+  worn: { label: "Special Elite", typst: "Special Elite", cssFamily: "MW Zine Worn", css: "'MW Zine Worn', 'MW Symbols', 'MW Emoji', 'Courier Prime', monospace", styles: false },
 } as const;
 export type ZineFont = keyof typeof ZINE_FONTS;
 

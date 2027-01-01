@@ -22,6 +22,7 @@ import {
 } from "../formats/zine";
 import { ChevronLeft, ChevronRight, Trash } from "../components/icons";
 import { EmojiPopover, type EmojiPoint } from "../components/EmojiPicker";
+import { pickerCommand } from "../components/symbolData";
 import { loadEmojiFont } from "../lib/emojiFont";
 
 interface Props {
@@ -164,26 +165,24 @@ function naturalAspect(url: string): Promise<number> {
 const isImageFile = (f: File) => /^image\/(png|jpe?g|gif|webp|svg\+xml)$/.test(f.type) || /\.(png|jpe?g|gif|webp|svg)$/i.test(f.name);
 
 /**
- * "/emoji" just typed in a text box, with the caret after it: take those six
- * characters back out and say so. Every other editor gets this from the "/"
+ * "/emoji", "/symbol", "/greek" or "/accent" just typed in a text box, with the caret
+ * after it: take it back out and say which. Every other editor gets this from the "/"
  * block menu; a zine box has no menu, so the word itself is the command.
  */
-function typingEmoji(el: HTMLElement): boolean {
-  if (!/\/emoji$/i.test(el.textContent ?? "")) return false;
+function typingPicker(el: HTMLElement): ReturnType<typeof pickerCommand> {
   const sel = window.getSelection();
-  if (!sel || !sel.rangeCount) return false;
-  const range = sel.getRangeAt(0);
-  if (!el.contains(range.endContainer) || range.endOffset < 6) return false;
-  const cut = range.cloneRange();
-  try {
-    cut.setStart(range.endContainer, range.endOffset - 6);
-  } catch {
-    return false;
-  }
+  if (!sel || !sel.rangeCount) return null;
+  const { endContainer: node, endOffset } = sel.getRangeAt(0);
+  if (!el.contains(node) || node.nodeType !== Node.TEXT_NODE) return null;
+  const cmd = pickerCommand((node.textContent ?? "").slice(0, endOffset));
+  if (!cmd) return null;
+  const cut = document.createRange();
+  cut.setStart(node, endOffset - cmd.length);
+  cut.setEnd(node, endOffset);
   sel.removeAllRanges();
   sel.addRange(cut);
   document.execCommand("delete");
-  return true;
+  return cmd;
 }
 
 // ------------------------------------------------------------------- editor
@@ -775,7 +774,7 @@ function ZineBoxView({
   editing: boolean;
   onPointerDown: (e: React.PointerEvent, handle?: Handle) => void;
   onEdit: () => void;
-  /** "/emoji" was typed: open the picker under the caret. */
+  /** "/emoji" or "/symbol" was typed: open the picker under the caret. */
   onEmoji: (at: EmojiPoint) => void;
   /** The picker has the focus, so losing it here is not the end of typing. */
   holdEditing?: boolean;
@@ -879,10 +878,11 @@ function ZineBoxView({
           data-testid="zine-textarea"
           onInput={(e) => {
             const el = e.currentTarget;
-            if (typingEmoji(el)) {
+            const cmd = typingPicker(el);
+            if (cmd) {
               const sel = window.getSelection();
               const r = sel && sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
-              onEmoji(r && (r.width || r.height) ? { top: r.bottom + 4, left: r.left } : { top: 80, left: 40 });
+              onEmoji({ ...(r && (r.width || r.height) ? { top: r.bottom + 4, left: r.left } : { top: 80, left: 40 }), kind: cmd.kind, group: cmd.group });
             }
             onText(domToRuns(el), !typed.current);
             typed.current = true;

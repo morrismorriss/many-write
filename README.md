@@ -63,6 +63,8 @@ Add **Front matter › + › Chapters** to include an automatically updated chap
 
 A character named in capitals in a stage direction or action line counts as in the scene even without speaking (shown in brackets, and as ○ in the plot). Names on a **Cast of characters** page count too, so a silent role is still found, and a character on the cast list who never appears is still listed. In production mode, page numbers are the locked ones (12A, 12B). Click a scene to go to it. **Export PDF…** saves the whole report; **Export … as CSV** saves the tab you are on for a spreadsheet. In a collection, pick a single play or the whole collection; scenes are numbered from 1 in each play.
 
+**Symbols**: type **/symbol** (or **/greek**, **/accent**) for Greek letters, accented letters (ñ, é, ø), punctuation (—, ¿, «), money, math and marks (©, →). Search by plain name: "alpha", "n tilde", "degree". It works wherever /emoji does, and in titles and names too; the picker switches between the two. Letters a page's own font lacks are drawn from the bundled **Cousine**, which is as wide as Courier Prime, so scripts keep their page count.
+
 **Emoji**: type **/emoji** in any format — scripts, poems, essays, books, notes, and a zine text box — to search by name (heart, coffee, star, pizza) and put one at the cursor. Recent picks come first next time. Press Enter to take the first match, or click one; Escape closes the picker. Emoji are drawn from the bundled **Noto Emoji** face on screen and on the page alike, so a page of emoji looks the same while you type, in the PDF, and on another computer: in outline rather than colour, as the typesetter has no colour emoji, so emoji print in black and white.
 
 **Page breaks**: stage plays, poems, play collections and documents start each scene, poem or page on a new page. Screenplays, essays, articles and a book chapter's sections run on, in the preview and in PDF, Word and EPUB exports (scripts can change this in File › Project settings).
@@ -170,9 +172,13 @@ The full convention, including the rules for lines that could be a cue or a dire
 - Dropbox, iCloud, OneDrive and Syncthing conflict copies are detected and flagged.
 - Reordering in the binder renames the number prefixes. It never rewrites the contents of a file.
 
+## Save as
+
+File › **Save as…** (Ctrl+Shift+S, ⇧⌘S on a Mac) copies the whole project folder under a new name, with its notes, characters, research and pictures but without old exports or deleted files. You go on in the copy; the original stays as it was. To copy one scene or chapter, right-click it in the binder and choose **Save a copy…**.
+
 ## Print
 
-**Print** above the preview, File › **Print…** or ⌘P (Ctrl+P) prints the typeset pages, exactly as the preview and the PDF have them. A zine prints as its sheets, ready to cut and fold: choose both sides in the print dialog if its steps (the **?** in the preview) say so, and print at 100%.
+**Print** above the preview, File › **Print…**, Export › **Print…** or ⌘P (Ctrl+P) prints the typeset pages, exactly as the PDF has them: black on white, whatever the theme, at the project's own paper size. Print everything, or only the pages the open scene or chapter is on, with the same page numbers. A zine prints as its sheets, ready to cut and fold, and the window says whether to flip the paper on the long or the short edge. Print at 100% (actual size).
 
 ## Export
 

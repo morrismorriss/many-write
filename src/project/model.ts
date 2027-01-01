@@ -56,7 +56,7 @@ export interface ProjectSettings {
   course?: string;
   /** As it should be printed; empty means today's date. */
   date?: string;
-  /** Books: how a scene break is drawn. "image" uses sceneBreakImage (a project-relative path). */
+  /** Books, articles, essays and documents: how a scene break is drawn. "image" uses sceneBreakImage (a project-relative path). */
   sceneBreak?: SceneBreakStyle;
   sceneBreakImage?: string;
   /** Scripts: each scene starts on a new page. Default on for stage plays, off for screenplays (see sceneNewPageDefault). */
@@ -93,7 +93,13 @@ export function chapterOf(data: ProjectFile, id: string): BinderNode | null {
   return found;
 }
 
-export type SceneBreakStyle = "asterisks" | "line" | "hearts" | "image";
+export type SceneBreakStyle = "asterisks" | "stars" | "line" | "hearts" | "image";
+
+/** The style a format has until another is chosen (a document's own break is a line across the page), or null where there is no choice. */
+export function defaultSceneBreak(template: string): SceneBreakStyle | null {
+  if (template === "document") return "line";
+  return ["book", "article", "essay"].includes(template) ? "asterisks" : null;
+}
 
 export interface ProjectFile {
   app: "many-write";

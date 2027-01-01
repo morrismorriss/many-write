@@ -11,6 +11,7 @@ import { openUrl } from "../lib/backend";
 import { inTextCitation, noteEntry, sourceLabel, sourceMatches, type CitationStyle, type ReferenceStyle, type Source } from "../formats/citations";
 import { cueFollows, gridCells, gridStyle, isSpeechType, joinColumn, MAX_TOGETHER, normalizeSim, simRowAt, speakerGroupAt, type SimLine } from "../formats/simultaneous";
 import { newId } from "../project/model";
+import { pickerCommand, symbolGroup } from "../components/symbolData";
 
 // --------------------------------------------------------------- schema
 
@@ -541,8 +542,8 @@ export interface ScriptKeysOptions {
   onCite?: (id: string) => void;
   /** "/note": ask the writer for the text of a new note. */
   requestNote?: () => void;
-  /** "/emoji": ask the writer for an emoji to put at the cursor. */
-  requestEmoji?: () => void;
+  /** "/emoji" or "/symbol": ask the writer for a character to put at the cursor. `group`: the symbols to show first. */
+  requestEmoji?: (kind: "emoji" | "symbol", group?: string) => void;
   /** A remembered source was cited as a note: its text is ready to store. */
   addNote?: (id: string, runs: Run[]) => void;
   /** A word about what just happened, e.g. that six is the most who can speak at once. */
@@ -555,7 +556,9 @@ const CITE_WORDS = ["citation", "cite", "source", "reference", "mla", "chicago",
 const TOGETHER_WORDS = ["simultaneous", "together", "dual", "duet", "unison", "speak at once", "at once", "sim"];
 
 /** "/emoji": offered in every format. */
-const EMOJI_WORDS = ["emoji", "emoticon", "smiley", "face", "icon", "symbol"];
+const EMOJI_WORDS = ["emoji", "emoticon", "smiley", "face", "icon"];
+/** "/symbol": Greek, accented letters and signs, in every format. */
+const SYMBOL_WORDS = ["symbol", "special", "greek", "accent", "accented", "punctuation", "money", "currency", "math", "marks"];
 
 export interface SearchHighlight {
   re: RegExp;
@@ -584,6 +587,9 @@ function slashItems(
   const emoji: MenuItem = { label: "Emoji…", value: "emoji" };
   if (!q) items.push(emoji);
   else if (EMOJI_WORDS.some((w) => w.startsWith(q))) items.unshift(emoji);
+  const symbols: MenuItem = { label: "Symbols…", value: "symbol", hint: "Greek, é" };
+  if (!q) items.push(symbols);
+  else if (SYMBOL_WORDS.some((w) => w.startsWith(q))) items.unshift(symbols);
   if (!cite) return items;
   // "/cite" offers a new citation first, then every source cited before, newest first.
   const citeWord = !!q && CITE_WORDS.some((w) => w.startsWith(q));
@@ -744,9 +750,10 @@ function choose(view: EditorView, info: PopupInfo, i: number, opts: ScriptKeysOp
       startTogether(view, opts.notify);
       return true;
     }
-    if (item.value === "emoji") {
+    if (item.value === "emoji" || item.value === "symbol") {
+      const typed = view.state.doc.textBetween(info.from + 1, info.to).trim();
       view.dispatch(tr);
-      opts.requestEmoji?.();
+      opts.requestEmoji?.(item.value, item.value === "symbol" ? symbolGroup(typed) : undefined);
       return true;
     }
     if (item.value === "song" && tr.selection.$from.parent.textContent.trim()) {
@@ -859,7 +866,20 @@ class PopupView {
 
 // ---------------------------------------------------------------- Enter
 
-function handleEnter(view: EditorView, template: Template): boolean {
+/** Lines that head what follows. Pressing Enter never makes two of these in a row (a song's title flows on its own). */
+const HEADINGS: ElementType[] = ["title", "heading", "subheading", "scene_heading"];
+
+/** The line of text a heading leads to: a stage direction, action, a line of a poem or a paragraph. */
+const textAfter = (template: Template, heading: ElementType): ElementType => template.afterEnter[heading] ?? "paragraph";
+
+/** Is line `index` of the document a heading? */
+function isHeadingLine(doc: PMNode, index: number): boolean {
+  const line = index >= 0 && index < doc.childCount ? doc.child(index) : null;
+  return line?.type.name === "element" && HEADINGS.includes(line.attrs.type as ElementType);
+}
+
+/** What Enter does on a line. It only needs the view's state and dispatch, so it can be tested without a window. */
+export function handleEnter(view: Pick<EditorView, "state" | "dispatch">, template: Template): boolean {
   const { state } = view;
   let tr = state.tr;
   if (!state.selection.empty) tr = tr.deleteSelection();
@@ -904,9 +924,14 @@ function handleEnter(view: EditorView, template: Template): boolean {
   if (blank && exit && state.selection.empty) return setLineType(state, view.dispatch, exit);
   // Enter on an empty line: cycle its type (character -> direction -> transition -> ...).
   if (blank && template.emptyCycle.length && state.selection.empty) {
-    return setLineType(state, view.dispatch, cycleNext(template.emptyCycle, type));
+    let next = cycleNext(template.emptyCycle, type);
+    // Right above or below a scene heading there is no second one: the cycle skips it.
+    const index = $pos.index(0);
+    if (HEADINGS.includes(next) && (isHeadingLine(state.doc, index - 1) || isHeadingLine(state.doc, index + 1))) next = cycleNext(template.emptyCycle, next);
+    return setLineType(state, view.dispatch, next);
   }
 
+  const heading = HEADINGS.includes(type);
   let at = tr.selection.from;
   const $at = tr.doc.resolve(at);
   const offset = $at.parentOffset;
@@ -916,12 +941,15 @@ function handleEnter(view: EditorView, template: Template): boolean {
   if (atEnd) at = $at.end();
 
   if (offset === 0 && size > 0) {
-    // Cursor at the start: open an empty line of the same type above.
-    tr = tr.insert(blockStart, state.schema.nodes.element.create({ type, indent, sim, sender: node.attrs.sender }));
+    // Cursor at the start: open an empty line of the same type above (of text, above a heading).
+    tr = tr.insert(blockStart, state.schema.nodes.element.create({ type: heading ? textAfter(template, type) : type, indent, sim, sender: node.attrs.sender }));
     view.dispatch(tr.scrollIntoView());
     return true;
   }
-  let nextType = atEnd ? (template.afterEnter[type] ?? type) : type;
+  // Enter inside a heading keeps the first half a heading; the rest becomes text.
+  let nextType = heading ? textAfter(template, type) : atEnd ? (template.afterEnter[type] ?? type) : type;
+  // The line after a transition is a scene heading, unless one already follows.
+  if (HEADINGS.includes(nextType) && isHeadingLine(tr.doc, $at.index(0) + 1)) nextType = textAfter(template, nextType);
   if (nextType === "todo_done") nextType = "todo";
   if (atEnd) nextType = songAware(tr.doc, $at.index(0) + 1, nextType, template);
   // In a simultaneous row, Enter after the last speech of a column opens the next speaker's
@@ -1214,6 +1242,13 @@ export const ScriptKeys = Extension.create<ScriptKeysOptions>({
                 joinCue(view, $from.before(), options.notify);
                 return true;
               }
+            }
+            // "caf/accent": in the middle of a word there is no menu, so the command itself opens the picker.
+            const cmd = /(^|\s)[\p{L}\p{N}]+\/\p{L}+$/u.test(before + text) ? pickerCommand(before + text) : null;
+            if (cmd && options.requestEmoji) {
+              view.dispatch(state.tr.delete(from - (cmd.length - text.length), from));
+              options.requestEmoji(cmd.kind, cmd.group);
+              return true;
             }
             // "/" opens the block menu at the start of a line or after a space.
             if (text === "/" && (before === "" || /\s$/.test(before))) {

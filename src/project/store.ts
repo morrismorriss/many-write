@@ -41,6 +41,7 @@ import {
   parentOf,
   playOf,
   PROJECT_FILE,
+  defaultSceneBreak,
   projectFolderName,
   ROOTS,
   TYPESET_ROLES,
@@ -104,6 +105,18 @@ export interface DocState {
   savedRev: number;
 }
 
+/** The words in some lines, one line each, even if a line is damaged. */
+function readableText(blocks: Block[]): string {
+  const line = (b: Block) => {
+    try {
+      return blockText(b);
+    } catch {
+      return "";
+    }
+  };
+  return Array.isArray(blocks) ? blocks.map(line).filter((t) => t.trim()).join("\n\n") : "";
+}
+
 export interface ConflictState {
   docId: string;
   title: string;
@@ -115,6 +128,8 @@ export interface Toast {
   id: number;
   text: string;
   kind: "info" | "warn" | "error";
+  /** A button in the message. */
+  action?: { label: string; run: () => void };
 }
 
 export interface RecentProject {
@@ -302,6 +317,7 @@ export class ProjectStore {
   private noteTimers = new Map<string, number>();
   private pollTimer: number | null = null;
   private toastSeq = 0;
+  private breakPictureGone = false;
   private closed = false;
 
   private constructor(root: string, data: ProjectFile, hash: string | null) {
@@ -333,6 +349,7 @@ export class ProjectStore {
     const changed = await store.reconcile();
     if (changed || created) await store.writeProject(true);
     await store.loadManuscript();
+    await store.checkBreakPicture();
     await store.loadExtras();
     const first = manuscriptOrder(store.data).find((x) => x.node.kind === "doc");
     store.selectedId = first?.node.id ?? null;
@@ -367,7 +384,7 @@ export class ProjectStore {
   }
 
   async close() {
-    await this.flushAll();
+    await this.settle();
     this.closed = true;
     this.clearHistory();
     if (this.pollTimer) window.clearInterval(this.pollTimer);
@@ -386,11 +403,11 @@ export class ProjectStore {
     for (const l of this.listeners) l();
   }
 
-  toast(text: string, kind: Toast["kind"] = "info") {
-    const t = { id: ++this.toastSeq, text, kind };
+  toast(text: string, kind: Toast["kind"] = "info", action?: Toast["action"]) {
+    const t = { id: ++this.toastSeq, text, kind, action };
     this.toasts = [...this.toasts, t];
     this.emit();
-    window.setTimeout(() => this.dismissToast(t.id), kind === "info" ? 3500 : 8000);
+    window.setTimeout(() => this.dismissToast(t.id), action ? 20000 : kind === "info" ? 3500 : 8000);
   }
 
   dismissToast(id: number) {
@@ -1245,6 +1262,24 @@ export class ProjectStore {
     return findNode(this.data, id);
   }
 
+  /** How scene breaks look in this project (undefined: this format has no choice). Asterisks if the picture's file is missing. */
+  sceneBreak(): ProjectMeta["sceneBreak"] {
+    const normal = defaultSceneBreak(this.data.template);
+    if (!normal) return undefined;
+    const { sceneBreak = normal, sceneBreakImage: image } = this.data.settings;
+    if (sceneBreak !== "image") return { style: sceneBreak };
+    return image && !this.breakPictureGone ? { style: "image", image } : { style: "asterisks" };
+  }
+
+  /** Look whether the scene break picture is still in the project folder. */
+  async checkBreakPicture() {
+    const { sceneBreak, sceneBreakImage } = this.data.settings;
+    const gone = sceneBreak === "image" && !!sceneBreakImage && !(await fsApi.exists(this.abs(sceneBreakImage)).catch(() => false));
+    if (gone === this.breakPictureGone) return;
+    this.breakPictureGone = gone;
+    this.emit();
+  }
+
   meta(): ProjectMeta {
     return {
       title: this.data.title,
@@ -1255,8 +1290,7 @@ export class ProjectStore {
       paper: this.data.settings.paper,
       sceneNewPage: this.template.mode === "script" ? sceneNewPageDefault(this.data.template, this.data.settings.sceneNewPage) : undefined,
       autoContd: this.template.mode === "script" ? (this.data.settings.autoContd ?? this.data.template === "screenplay") : undefined,
-      sceneBreak:
-        this.data.template === "book" ? { style: this.data.settings.sceneBreak ?? "asterisks", image: this.data.settings.sceneBreakImage } : undefined,
+      sceneBreak: this.sceneBreak(),
       essay:
         this.data.template === "essay"
           ? {
@@ -1530,6 +1564,73 @@ export class ProjectStore {
     await this.queue;
   }
 
+  /** What is typed in the project right now, to tell whether more was typed since. */
+  private typed(): string {
+    return [...this.docs.values()].map((d) => d.rev).join() + [...this.notes.values()].map((n) => n.text).join("\n");
+  }
+
+  /** Save everything, and then whatever was typed while saving. False if something can't be saved. */
+  async settle(): Promise<boolean> {
+    for (;;) {
+      const before = this.typed();
+      await this.flushAll().catch(() => {});
+      if (!this.isDirty()) return true;
+      if (before === this.typed()) return false; // nothing new: it is the saving that fails
+    }
+  }
+
+  /**
+   * Part of the app stopped working: save what was typed, then check the files really hold it.
+   * A document the crash left empty or unreadable never replaces a good file. True when
+   * everything is on disk.
+   */
+  async saveAfterCrash(): Promise<boolean> {
+    let whole = true;
+    for (const [id, d] of this.docs) {
+      if (d.rev === d.savedRev || !d.text.trim()) continue;
+      let text: string | null = null;
+      try {
+        text = serializeDoc({ blocks: d.blocks, frontMatter: null, notes: d.notes }, this.templateFor(id).mode);
+      } catch {
+        whole = false;
+      }
+      if (text?.trim()) continue;
+      const path = this.pathOf(id);
+      const words = text === null ? readableText(d.blocks) : "";
+      if (path && words) await this.stash(path, words, "unsaved").catch(() => {});
+      window.clearTimeout(this.saveTimers.get(id));
+      this.saveTimers.delete(id);
+      this.setFromDisk(id, d.text, d.hash);
+    }
+    const onDisk = async () => {
+      await this.flushAll();
+      if (this.isDirty() || this.conflict) return false;
+      const files = [
+        ...[...this.docs].map(([id, d]) => [this.missing.has(id) ? null : this.pathOf(id), d.hash] as const),
+        ...[...this.notes].map(([id, n]) => [this.notesPath(id), n.hash] as const),
+      ].filter((f): f is readonly [string, string] => !!f[0] && !!f[1]);
+      const hashes = await fsApi.hashes(files.map(([path]) => path));
+      return files.every(([, hash], i) => hashes[i] === hash);
+    };
+    // Only part of the window stopped, so the writer may still be typing: look again after the newest words.
+    for (let n = 0; n < 20; n++) {
+      const before = this.typed();
+      if (await onDisk().catch(() => false)) return whole;
+      if (n && before === this.typed()) return false; // nothing new: it is the saving that fails
+      await new Promise((r) => window.setTimeout(r, 100));
+    }
+    return false;
+  }
+
+  /** Every title, name and word in the open project, so error details can leave them all out. */
+  allWriting(): string[] {
+    const out = [this.data.title, this.data.author];
+    walkNodes(this.data.binder, (n) => void out.push(n.title));
+    for (const d of this.docs.values()) out.push(d.text, readableText(d.blocks));
+    for (const n of this.notes.values()) out.push(n.text);
+    return out;
+  }
+
   private saveDoc(id: string): Promise<void> {
     return this.enqueue(async () => {
       const d = this.docs.get(id);
@@ -1716,6 +1817,7 @@ export class ProjectStore {
     this.recordProject("Change the project details");
     Object.assign(this.data, rest);
     if (settings) Object.assign(this.data.settings, settings);
+    if (settings?.sceneBreakImage) this.breakPictureGone = false;
     this.emit();
     await this.saveProject();
   }
@@ -1836,6 +1938,102 @@ export class ProjectStore {
     return this.groupHistory("Add a title page", {}, async () => {
       if (!play && !this.data.settings.titlePage) await this.updateMeta({ settings: { titlePage: true } });
       return this.addDoc(parent.id, undefined, role, { title: TITLE_PAGE, content }, { atStart: true });
+    });
+  }
+
+  /** Save everything typed, and make sure of it: a copy must never miss the newest words. */
+  private async saveForCopy() {
+    await this.flushAll();
+    await this.poll();
+    if (this.isDirty() || this.conflict) throw new Error("Your latest changes could not be saved, so no copy was made. Sort that out first, then try again.");
+  }
+
+  /**
+   * "Save as…": copy the whole project folder to a new one called `name`, with that title and
+   * its own ID. This project stays open and unchanged. Gives the new folder, and how many
+   * linked files outside the project were left out.
+   */
+  async saveAs(location: string, name: string): Promise<{ root: string; left: number }> {
+    await this.saveForCopy();
+    const root = join(location, name);
+    await permit("create", root);
+    return this.enqueue(async () => {
+      const data = { ...clone(stripRuntime(this.data)), title: name, id: newId() };
+      return { root, left: await fsApi.copyProject(this.root, root, serializeProject(data)) };
+    });
+  }
+
+  /** What is wrong with a name for a copy of this item, or null. */
+  copyNameProblem(id: string, name: string): string | null {
+    if (!name.trim()) return "Type a name for the copy.";
+    const same = parentOf(this.data, id)?.children?.find((c) => c.title.trim().toLowerCase() === name.trim().toLowerCase());
+    return same ? `There is already a “${same.title}” here. Choose another name.` : null;
+  }
+
+  /** "Save a copy…": a scene or chapter again, under another name, right below it. Notes come along. */
+  async saveCopy(id: string, title: string) {
+    const problem = this.copyNameProblem(id, title);
+    if (problem) throw new Error(problem);
+    await this.saveForCopy();
+    return this.enqueue(async () => {
+      const node = this.node(id);
+      const parent = node && parentOf(this.data, id);
+      if (!node || !parent || node.role) throw new Error("That item is no longer in the project.");
+      // Everything is read before anything is made.
+      const files: [string, string][] = [];
+      const notes = new Map<string, string>();
+      const copyOf = async (from: BinderNode, dir: string, file: string): Promise<BinderNode> => {
+        const to: BinderNode = { ...clone(from), id: newId(), file };
+        if (from.notes) {
+          const r = await fsApi.read(this.abs(from.notes));
+          delete to.notes;
+          if (r.exists) {
+            to.notes = `notes/${slugify(from === node ? title : from.title)}-${to.id.slice(0, 6)}.md`;
+            notes.set(to.notes, r.content);
+          }
+        }
+        if (from.kind === "doc") {
+          const r = await fsApi.read(this.pathOf(from.id)!);
+          if (!r.exists) throw new Error(`“${from.title}” is missing on disk, so it can’t be copied.`);
+          files.push([join(dir, file), r.content]);
+        } else {
+          to.children = [];
+          for (const c of from.children ?? []) to.children.push(await copyOf(c, join(dir, file), c.file));
+        }
+        return to;
+      };
+      const dir = this.pathOf(parent.id)!;
+      const copy = await copyOf(node, dir, `~new-${newId()}${node.kind === "doc" ? ".md" : ""}`);
+      copy.title = title.trim();
+      const top = join(dir, copy.file);
+      try {
+        if (copy.kind === "folder") await fsApi.mkdir(top);
+        for (const [path, text] of files) await fsApi.write(path, text, null);
+        for (const [path, text] of notes) await fsApi.write(this.abs(path), text, null);
+      } catch (e) {
+        for (const path of [top, ...[...notes.keys()].map((n) => this.abs(n))]) if (await fsApi.exists(path).catch(() => false)) await fsApi.trash(path, this.root).catch(() => {});
+        throw new Error(`Could not save the copy: ${(e as Error).message}`, { cause: e });
+      }
+      this.recordProject(`Save a copy of “${node.title}”`);
+      parent.children!.splice(parent.children!.indexOf(node) + 1, 0, copy);
+      await this.syncNames(parent);
+      await this.writeProject();
+      const docs: string[] = [];
+      walkNodes([copy], (n) => {
+        if (n.kind === "doc") docs.push(n.id);
+      });
+      const noted: string[] = [];
+      walkNodes([copy], (n) => {
+        if (n.notes) noted.push(n.id);
+      });
+      for (const n of noted) await this.loadNotes(n);
+      for (const d of docs) {
+        const r = await fsApi.read(this.pathOf(d)!);
+        this.setFromDisk(d, r.content, r.hash);
+      }
+      this.selectedId = docs[0] ?? copy.id;
+      this.emit();
+      return copy.id;
     });
   }
 
@@ -2215,6 +2413,7 @@ export class ProjectStore {
       this.scheduleArchive();
       this.emit();
     }
+    await this.checkBreakPicture();
   }
 
   docState(id: string) {

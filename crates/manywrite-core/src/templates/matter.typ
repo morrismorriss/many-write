@@ -3,6 +3,8 @@
 // sets plain prose spacing. In an essay it follows the essay's style, so a
 // Works Cited (MLA) or Bibliography (Chicago) page is laid out correctly.
 
+#import "breaks.typ": break-mark
+
 // Set by essay.typ; none in every other template.
 #let mw-essay = state("mw-essay", none)
 
@@ -50,7 +52,7 @@
   } else if kind == "quote" {
     block(above: 1em, below: 0pt, pad(x: 2em, par(first-line-indent: 0pt, justify: false, emph(body))))
   } else if kind == "scene_break" {
-    block(above: 1em, below: 0pt, width: 100%, align(center, "* * *"))
+    block(above: 1em, below: 0pt, width: 100%, align(center, break-mark("* * *")))
   } else if kind == "centered" {
     block(above: 0.9em, below: 0pt, width: 100%, align(center, par(first-line-indent: 0pt, body)))
   } else {

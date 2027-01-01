@@ -3,6 +3,7 @@
 
 import { blockText, isBubble, serializeRuns, serializeScript, underlineEdgesOutside, type Block, type Note, type Run } from "./markdown";
 import { bookChapters, contdLines, essayDate, sceneBreakText, type ManuscriptItem, type ProjectMeta } from "./typst";
+import { defaultSceneBreak, type SceneBreakStyle } from "../project/model";
 import { isListType, listNumbers, MAX_INDENT, type Template } from "./templates";
 import { findTitlePages, stackColumns, titlePageParts, type MatterItem } from "./titlepage";
 
@@ -186,9 +187,13 @@ export interface ExportBlock {
   indent?: number;
   /** Scripts: the speaker's column when two to six characters speak at once (0 = leftmost). */
   sim?: number;
+  /** Scene breaks: the chosen style, unless it is asterisks. */
+  mark?: SceneBreakStyle;
 }
 
 export interface ExportDoc {
+  /** The project's own scene break picture (see lib/picture), where its breaks are drawn with one. */
+  breakPicture?: { data: string; width: number; height: number };
   title: string;
   author: string;
   template: string;
@@ -231,6 +236,8 @@ export function toExportDoc(template: Template, meta: ProjectMeta, items: Manusc
   const blocks: ExportBlock[] = [];
   const script = template.mode === "script";
   const essay = template.id === "essay";
+  // Front and back matter has asterisks until the writer chooses something else.
+  const chosenBreak = meta.sceneBreak?.style === defaultSceneBreak(template.id) ? undefined : meta.sceneBreak?.style;
   // The export is one document, so notes from every file share one numbering space.
   const notes: ExportNote[] = [];
   const noteIds = new Map<string, string>();
@@ -323,7 +330,8 @@ export function toExportDoc(template: Template, meta: ProjectMeta, items: Manusc
       }
       item.blocks.forEach((b, i, all) => {
         if (keptBlank(b, i, all)) blocks.push({ kind: b.type === "paragraph" ? "matter_paragraph" : b.type, runs: blankLine });
-        else if (blockText(b).trim() || b.type === "scene_break") blocks.push({ kind: b.type === "paragraph" ? "matter_paragraph" : b.type, runs: exportRuns(b.runs, item) });
+        else if (b.type === "scene_break" && !blockText(b).trim()) blocks.push(breakBlock(chosenBreak));
+        else if (blockText(b).trim()) blocks.push({ kind: b.type === "paragraph" ? "matter_paragraph" : b.type, runs: exportRuns(b.runs, item) });
       });
       newPage = true;
       continue;
@@ -357,13 +365,17 @@ export function toExportDoc(template: Template, meta: ProjectMeta, items: Manusc
         continue;
       }
       if (template.mode === "notes") {
+        if (b.type === "divider") {
+          blocks.push(breakBlock(meta.sceneBreak?.style));
+          continue;
+        }
         const k = exportKind(b, nums[i]);
         const indent = isListType(b.type) ? Math.min(b.indent ?? 0, MAX_INDENT) : 0;
         blocks.push({ kind: k.kind, runs: exportRuns(k.prefix ? [{ text: k.prefix }, ...b.runs] : withSender(b, b.runs), item), ...(indent ? { indent } : {}) });
         continue;
       }
-      if (b.type === "scene_break" && meta.sceneBreak && meta.sceneBreak.style !== "asterisks") {
-        blocks.push({ kind: b.type, runs: [{ text: sceneBreakText(meta.sceneBreak.style) }] });
+      if (b.type === "scene_break" && empty) {
+        blocks.push(breakBlock(meta.sceneBreak?.style));
         continue;
       }
       blocks.push({ kind: b.type, runs: exportRuns(withSender(b, normalizeRuns(b)), item), ...(script && b.sim !== undefined ? { sim: b.sim } : {}) });
@@ -382,6 +394,11 @@ export function toExportDoc(template: Template, meta: ProjectMeta, items: Manusc
 /** Word and e-readers have no room beside a text message, so the sender's name opens it, in bold. */
 const withSender = (b: Block, runs: Run[]): Run[] => (isBubble(b.type) && b.sender ? [{ text: `${b.sender}: `, bold: true }, ...runs] : runs);
 
+/** A scene break in the style the project chose. Asterisks are what Word and e-books get for a plain one. */
+function breakBlock(style: SceneBreakStyle | undefined): ExportBlock {
+  return style && style !== "asterisks" ? { kind: "scene_break", runs: [{ text: sceneBreakText(style) }], mark: style } : { kind: "scene_break", runs: [] };
+}
+
 /** Notion-style blocks (Document format) as plain styles Word and e-readers understand. */
 function exportKind(b: Block, n: number): { kind: string; prefix?: string } {
   switch (b.type) {
@@ -397,8 +414,6 @@ function exportKind(b: Block, n: number): { kind: string; prefix?: string } {
       return { kind: "list", prefix: "☑\u00a0\u00a0" };
     case "callout":
       return { kind: "quote" };
-    case "divider":
-      return { kind: "scene_break" };
     default:
       return { kind: b.type };
   }

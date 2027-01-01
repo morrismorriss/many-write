@@ -1,51 +1,85 @@
-// A small emoji picker: search by name, the writer's recent emoji, then every
-// emoji by group. It only hands the character back; the caller puts it where
-// the cursor is.
+// A small picker for emoji and for letters and signs: search by name, the writer's
+// recent ones, then all of them by group. It only hands the character back; the
+// caller puts it where the cursor is.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EMOJI_GROUPS, searchEmoji } from "./emojiData";
+import { searchSymbols, SYMBOL_GROUPS } from "./symbolData";
 
-const RECENT_KEY = "mw.emoji.recent";
+export type PickerKind = "emoji" | "symbol";
+
+const KINDS = {
+  emoji: { tab: "Emoji", key: "mw.emoji.recent", groups: EMOJI_GROUPS as readonly string[], search: (q: string) => searchEmoji(q), hint: "Search emoji: heart, coffee, star…", none: "emoji" },
+  symbol: { tab: "Symbols", key: "mw.symbol.recent", groups: SYMBOL_GROUPS as readonly string[], search: searchSymbols, hint: "Search symbols: alpha, n tilde, degree…", none: "symbols" },
+};
 const RECENT_MAX = 24;
 
-/** Emoji the writer picked before, newest first. */
-export function recentEmoji(): string[] {
+/** What the writer picked before, newest first. */
+export function recentEmoji(kind: PickerKind = "emoji"): string[] {
   try {
-    const list: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    const list: unknown = JSON.parse(localStorage.getItem(KINDS[kind].key) ?? "[]");
     return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string").slice(0, RECENT_MAX) : [];
   } catch {
     return [];
   }
 }
 
-function remember(emoji: string) {
-  const list = [emoji, ...recentEmoji().filter((x) => x !== emoji)].slice(0, RECENT_MAX);
+function remember(kind: PickerKind, emoji: string) {
+  const list = [emoji, ...recentEmoji(kind).filter((x) => x !== emoji)].slice(0, RECENT_MAX);
   try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+    localStorage.setItem(KINDS[kind].key, JSON.stringify(list));
   } catch {
     /* no storage: recents just start empty next time */
   }
 }
 
-export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => void; onClose: () => void }) {
+/** Arrow keys move between the characters; up from the first row goes back to the search. */
+function moveFocus(e: React.KeyboardEvent<HTMLDivElement>) {
+  const items = [...e.currentTarget.querySelectorAll<HTMLElement>(".emoji-item")];
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  const inSearch = at < 0;
+  if (!items.length || !["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key) || (inSearch && e.key !== "ArrowDown")) return;
+  e.preventDefault();
+  let to: HTMLElement | undefined;
+  if (inSearch) to = items[0];
+  else if (e.key === "ArrowLeft") to = items[at - 1];
+  else if (e.key === "ArrowRight") to = items[at + 1];
+  else {
+    // The nearest one in the next row, which may be in another group.
+    const here = items[at].getBoundingClientRect();
+    const rows = items.map((el) => ({ el, r: el.getBoundingClientRect() })).filter(({ r }) => (e.key === "ArrowDown" ? r.top > here.top + 2 : r.top < here.top - 2));
+    const top = e.key === "ArrowDown" ? Math.min(...rows.map(({ r }) => r.top)) : Math.max(...rows.map(({ r }) => r.top));
+    to = rows.filter(({ r }) => Math.abs(r.top - top) < 2).sort((a, b) => Math.abs(a.r.left - here.left) - Math.abs(b.r.left - here.left))[0]?.el;
+    if (!to && e.key === "ArrowUp") to = e.currentTarget.querySelector("input") ?? undefined;
+  }
+  to?.focus();
+}
+
+export function EmojiPicker({ kind: first = "emoji", group: start, onPick, onClose }: { kind?: PickerKind; group?: string; onPick: (emoji: string) => void; onClose: () => void }) {
+  const [kind, setKind] = useState(first);
   const [query, setQuery] = useState("");
-  const [recent, setRecent] = useState<string[]>(recentEmoji);
+  const [recent, setRecent] = useState<string[]>(() => recentEmoji(first));
   const searchRef = useRef<HTMLInputElement>(null);
+  const startRef = useRef<HTMLDivElement>(null);
+  const k = KINDS[kind];
 
   useEffect(() => {
     searchRef.current?.focus();
+    const at = startRef.current;
+    if (at?.parentElement) at.parentElement.scrollTop = at.offsetTop - at.parentElement.offsetTop;
   }, []);
 
-  const found = useMemo(() => searchEmoji(query), [query]);
+  const found = useMemo(() => k.search(query), [k, query]);
+  // Symbols found by name are listed closest first, not by group.
   const groups = useMemo(
-    () => EMOJI_GROUPS.map((g) => [g, found.filter((e) => e.g === g)] as const).filter(([, list]) => list.length),
-    [found],
+    () => (kind === "symbol" && query.trim() ? [["Found", found] as const] : k.groups.map((g) => [g, found.filter((e) => e.g === g)] as const)).filter(([, list]) => list.length),
+    [kind, k, query, found],
   );
 
   const pick = (emoji: string) => {
-    remember(emoji);
-    setRecent(recentEmoji());
+    remember(kind, emoji);
+    setRecent(recentEmoji(kind));
     onPick(emoji);
   };
 
@@ -53,54 +87,65 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
     <div
       className="menu emoji-picker"
       role="dialog"
-      aria-label="Emoji"
+      aria-label={k.tab}
       data-testid="emoji-picker"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.stopPropagation();
           onClose();
-        } else if (e.key === "Enter" && query.trim() && found.length) {
+        } else if (e.key === "Enter" && e.target === searchRef.current && query.trim() && found.length) {
           e.preventDefault();
           pick(found[0].c);
-        }
+        } else moveFocus(e);
       }}
     >
       <div className="emoji-search">
-        <input
-          ref={searchRef}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search emoji: heart, coffee, star…"
-          aria-label="Search emoji"
-          data-testid="emoji-search"
-        />
+        <div className="segmented">
+          {(Object.keys(KINDS) as PickerKind[]).map((id) => (
+            <button
+              type="button"
+              key={id}
+              className={id === kind ? "on" : ""}
+              aria-pressed={id === kind}
+              data-testid={`picker-${id}`}
+              onClick={() => {
+                setKind(id);
+                setRecent(recentEmoji(id));
+                searchRef.current?.focus();
+              }}
+            >
+              {KINDS[id].tab}
+            </button>
+          ))}
+        </div>
+        <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={k.hint} aria-label={`Search ${k.none}`} data-testid="emoji-search" />
       </div>
       <div className="emoji-scroll">
         {!query.trim() && recent.length > 0 && (
-          <>
+          <div>
             <div className="emoji-group">Recent</div>
             <div className="emoji-grid">
               {recent.map((c) => (
-                <button key={`recent-${c}`} className="emoji-item" onClick={() => pick(c)} title="Recent" data-testid="emoji-item">
+                <button type="button" key={`recent-${c}`} className="emoji-item" onClick={() => pick(c)} title="Recent" data-testid="emoji-item">
                   {c}
                 </button>
               ))}
             </div>
-          </>
+          </div>
         )}
         {groups.map(([group, list]) => (
-          <div key={group}>
+          <div key={group} ref={group === start ? startRef : undefined}>
             <div className="emoji-group">{group}</div>
             <div className="emoji-grid">
               {list.map((e) => (
-                <button key={e.c} className="emoji-item" onClick={() => pick(e.c)} title={e.k} aria-label={e.k} data-testid="emoji-item">
+                <button type="button" key={e.c} className="emoji-item" onClick={() => pick(e.c)} title={e.k} aria-label={e.k} data-testid="emoji-item">
                   {e.c}
                 </button>
               ))}
             </div>
           </div>
         ))}
-        {!found.length && <p className="muted small-text emoji-none">No emoji match “{query.trim()}”.</p>}
+        {!found.length && <p className="muted small-text emoji-none">No {k.none} match “{query.trim()}”.</p>}
       </div>
     </div>
   );
@@ -110,10 +155,13 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
 export interface EmojiPoint {
   top: number;
   left: number;
+  /** Which half of the picker to show first, and the group to go to. */
+  kind?: PickerKind;
+  group?: string;
 }
 
 const PICKER_W = 296;
-const PICKER_H = 340;
+const PICKER_H = 376;
 const EDGE = 8;
 
 /**
@@ -133,7 +181,9 @@ export function EmojiPopover({ at, onPick, onClose }: { at: EmojiPoint; onPick: 
       if (panel.current && !panel.current.contains(e.target as Node)) onClose();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      e.stopPropagation(); // only the picker closes, not a dialog under it
+      onClose();
     };
     document.addEventListener("mousedown", onDown, true);
     document.addEventListener("keydown", onKey, true);
@@ -145,7 +195,7 @@ export function EmojiPopover({ at, onPick, onClose }: { at: EmojiPoint; onPick: 
 
   return createPortal(
     <div ref={panel} style={{ position: "fixed", top: pos.top, left: pos.left, zIndex: 95 }}>
-      <EmojiPicker onPick={onPick} onClose={onClose} />
+      <EmojiPicker kind={at.kind} group={at.group} onPick={onPick} onClose={onClose} />
     </div>,
     document.body,
   );

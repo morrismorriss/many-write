@@ -40,12 +40,16 @@ export const fsApi = {
     call<{ hash: string }>("fs.write", { path, content, expectedHash, force }),
   hashes: (paths: string[]) => call<(string | null)[]>("fs.hashes", { paths }),
   exists: (path: string) => call<boolean>("fs.exists", { path }),
+  /** What already has this name, even if only the capitals differ, or null if it is free. */
+  taken: (path: string) => call<string | null>("fs.taken", { path }),
   walk: (path: string) => call<{ path: string; isDir: boolean }[]>("fs.walk", { path }),
   mkdir: (path: string) => call<null>("fs.mkdir", { path }),
   rename: (from: string, to: string) => call<null>("fs.rename", { from, to }),
   /** Move a file or whole folder, even to another drive. Into an existing folder, its contents are moved (never overwriting). */
   move: (from: string, to: string) => call<number>("fs.move", { from, to }),
   trash: (path: string, root: string) => call<string>("fs.trash", { path, root }),
+  /** Copy a project folder to a new one (without .trash and exports), with `project` as its project.json. Gives how many links were left out. */
+  copyProject: (from: string, to: string, project: string) => call<number>("fs.copyProject", { from, to, project }),
   createProject: (root: string, directories: string[], files: { path: string; content: string }[]) =>
     call<null>("template.createProject", { root, directories, files }),
 };

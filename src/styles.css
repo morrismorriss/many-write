@@ -14,8 +14,8 @@
   --pane: #f4f4f2;
   --side-text: #37352f; --side-muted: #8f8d88; --side-faint: #c3c2bf; --side-border: #e9e9e7; --side-hover: #efefed; --side-active: #e8e8e6;
   --main-text: #37352f; --main-muted: #8f8d88; --main-faint: #c3c2bf; --main-border: #e9e9e7; --main-hover: #efefed; --main-active: #e8e8e6;
-  --writing-font: "Literata", "MW Emoji", Georgia, serif;
-  --ui-font: "Inter", "MW Emoji", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --writing-font: "Literata", "MW Symbols", "MW Emoji", Georgia, serif;
+  --ui-font: "Inter", "MW Symbols", "MW Emoji", system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius: 6px;
   --shadow: 0 1px 2px rgba(15, 15, 15, 0.06), 0 6px 24px rgba(15, 15, 15, 0.1);
   color-scheme: light;
@@ -272,7 +272,7 @@ kbd { font: 11px var(--ui-font); color: var(--muted); }
 .mode-prose .el-scene_break:has(> br.ProseMirror-trailingBreak)::before { content: var(--break, "* * *"); }
 .break-img .mode-prose .el-scene_break.is-empty::before,
 .break-img .mode-prose .el-scene_break:has(> br.ProseMirror-trailingBreak)::before {
-  content: ""; display: inline-block; width: 8em; height: 1.6em; background: var(--break-img) center / contain no-repeat; vertical-align: middle;
+  content: ""; display: inline-block; width: 100%; height: 1.6em; background: var(--break-img) center / contain no-repeat; vertical-align: middle;
 }
 .mode-prose > p:first-child { margin-top: 0; }
 /* Works Cited and Bibliography entries: a hanging indent, as on the page. */
@@ -370,6 +370,8 @@ kbd { font: 11px var(--ui-font); color: var(--muted); }
 .emoji-anchor { position: relative; display: inline-flex; }
 .emoji-picker { width: 296px; padding: 0; cursor: default; }
 .emoji-search { padding: 7px 7px 4px; }
+.emoji-search .segmented { display: flex; margin-bottom: 6px; }
+.emoji-search .segmented button { flex: 1; padding: 3px 10px; font-size: 13px; }
 .emoji-search input {
   width: 100%; height: 28px; padding: 0 9px; border: 1px solid var(--border); border-radius: 6px;
   background: var(--bg); color: var(--text); font: inherit; font-size: 13px; outline: none;
@@ -472,8 +474,15 @@ kbd { font: 11px var(--ui-font); color: var(--muted); }
 .banner.conflict span { flex: 1; }
 .toasts { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 200; align-items: center; pointer-events: none; }
 .toast { pointer-events: auto; max-width: 560px; padding: 9px 14px; border-radius: 8px; background: #2f2f2f; color: #fff; font-size: 13px; box-shadow: var(--shadow); cursor: pointer; }
+.toast-action { margin-left: 10px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .toast.warn { background: #8a5a0b; }
 .toast.error { background: #b23a35; }
+
+/* A part of the window that stopped working. It fits the narrow binder as well as the whole window. */
+.crash { margin: auto; padding: 24px 20px; width: min(520px, 100%); }
+.crash h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+.crash-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.crash-details { width: 100%; height: 120px; margin-top: 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); font-size: 12px; resize: vertical; }
 
 /* ----------------------------------------------------------------- welcome */
 .welcome { height: 100%; overflow: auto; display: flex; justify-content: center; padding: 12vh 24px 48px; }
@@ -632,6 +641,11 @@ mark, .search-hit { background: rgba(255, 196, 0, 0.35); color: inherit; border-
 .el-divider { height: 1.4em; min-height: 0 !important; }
 .el-divider::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--border); }
 .el-divider.is-empty::before { content: none !important; }
+/* A document's break is a line across the page until another style is chosen. */
+.break-own .mode-notes .el-divider::after { content: var(--break, ""); border: 0; top: 0; text-align: center; color: var(--muted); }
+.break-img .mode-notes .el-divider::after { height: 1.4em; background: var(--break-img) center / contain no-repeat; }
+.mw-editor .el-scene_break, .mw-editor .el-divider { cursor: pointer; }
+.panel.break-panel { width: max-content; }
 .mode-prose .el-centered { text-align: center; margin-top: 0.85em; }
 /* A typed title page: a tab splits a line into columns, so show it as a wide gap. */
 .tmpl-title-page p { white-space: pre-wrap; tab-size: 8; }

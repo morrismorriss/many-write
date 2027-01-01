@@ -190,7 +190,7 @@ A page made only of centred lines or quotes (a dedication, an epigraph) is set l
 In front and back matter, a `- ` line is a source in a Works Cited list or bibliography, set with a half-inch hanging indent.
 
 Books, articles and essays write text-message bubbles the same way as documents: `> [!text-left] text` and `> [!text-right] text`. A group chat's sender goes after a bar: `> [!text-left|Sam] text`. Names cannot contain `[`, `]` or `|`.
-A book's scene-break style is a project setting (`settings.sceneBreak`: `asterisks`, `line`, `hearts` or `image`, with `settings.sceneBreakImage` pointing into `assets/`); the file always says `* * *`.
+The scene-break style of a book, article, essay or document is a project setting (`settings.sceneBreak`: `asterisks`, `stars`, `line`, `hearts` or `image`, with `settings.sceneBreakImage` pointing into `assets/`). Without it, documents use `line` and the others `asterisks`. If the picture's file is missing, asterisks are used. The file never changes: it always says `* * *` (`---` in a document).
 
 ## Play collections
 

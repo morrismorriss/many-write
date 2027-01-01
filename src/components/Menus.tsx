@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Popover } from "./Popover";
-import { rootOf, sceneNewPageDefault, type SceneBreakStyle } from "../project/model";
-import { printPages, type PrintedPages } from "../lib/print";
-import { call, fsApi, imageUrl, join, pickImage, pickSavePath } from "../lib/backend";
+import { defaultSceneBreak, rootOf, sceneNewPageDefault, type SceneBreakStyle } from "../project/model";
+import { call, fsApi, imageUrl, join, pickSavePath } from "../lib/backend";
 import { essayDate, generateTypst } from "../formats/typst";
 import { generateZineTypst, ZINE_LAYOUT_ORDER, ZINE_LAYOUTS, zineLayout, type ZineLayout } from "../formats/zine";
 import { toExportDoc, toFdx, toFountain } from "../formats/exporters";
 import { ESSAY_STYLES, type EssayStyle, type ExportFormat, type NotePlacement } from "../formats/templates";
 import { describeRanges, parsePageRanges, type PageRange } from "../formats/pages";
+import { printProject } from "./PrintDialog";
+import { asPng } from "../lib/picture";
+import { SceneBreakChoices } from "./SceneBreaks";
 import type { ProjectStore } from "../project/store";
 import type { Theme } from "../themes/themes";
 import type { CompileReport } from "./Preview";
@@ -141,26 +143,6 @@ export async function exportZine(store: ProjectStore, how: "sheets" | "pages") {
   }
 }
 
-let printing = false;
-
-/** Print the typeset pages (a zine: its sheets), exactly as the PDF export makes them. */
-export async function printProject(store: ProjectStore) {
-  if (printing) return;
-  printing = true;
-  try {
-    const { settings, title } = store.data;
-    const g =
-      store.template.mode === "zine"
-        ? generateZineTypst(title, zineLayout(settings.zineLayout).id, store.zinePages(), { sheets: true, guides: settings.zineGuides !== false })
-        : generateTypst(store.template, store.meta(), store.manuscriptItems(), { production: store.productionOptions() });
-    await printPages(await call<PrintedPages>("typst.print", { source: g.source, root: store.root }));
-  } catch (e) {
-    store.toast(`Could not print: ${(e as Error).message ?? String(e)}`, "error");
-  } finally {
-    printing = false;
-  }
-}
-
 export async function exportProject(store: ProjectStore, fmt: ExportFormat) {
   if (store.template.mode === "zine" && fmt === "pdf") return exportZine(store, "sheets");
   await store.flushAll();
@@ -174,6 +156,7 @@ export async function exportProject(store: ProjectStore, fmt: ExportFormat) {
   const path = await pickSavePath(`Export ${info.label}`, join(store.root, "exports", `${safeName(store.data.title)}.${info.ext}`), info.ext);
   if (!path) return;
   const t = store.template;
+  await store.checkBreakPicture();
   const meta = store.meta();
   const items = store.manuscriptItems();
   try {
@@ -186,7 +169,11 @@ export async function exportProject(store: ProjectStore, fmt: ExportFormat) {
       return;
     }
     if (fmt === "docx" || fmt === "epub") {
-      await call(`export.${fmt}`, { doc: toExportDoc(t, meta, items, store.data.id), path });
+      const doc = toExportDoc(t, meta, items, store.data.id);
+      const mark = meta.sceneBreak;
+      // A picture that can't be drawn leaves asterisks in its place.
+      if (mark?.style === "image" && doc.blocks.some((b) => b.mark)) doc.breakPicture = await imageUrl(store.abs(mark.image!)).then(asPng).catch(() => undefined);
+      await call(`export.${fmt}`, { doc, path });
     } else if (fmt === "fdx") {
       await fsApi.write(path, toFdx(meta, items), null, true);
     } else {
@@ -220,6 +207,10 @@ export function ExportMenu({ store, onJump }: { store: ProjectStore; onJump?: (e
               </button>
             </>
           )}
+          <button className="menu-item two-line" data-testid="export-print" onClick={() => { setOpen(false); void printProject(store); }}>
+            <span>Print…</span>
+            <small>{store.template.mode === "zine" ? "The folding sheets, on your printer" : "The same pages as the PDF, on your printer"}</small>
+          </button>
           {store.template.mode !== "zine" && store.template.exports.map((f) => (
             <button key={f} className="menu-item two-line" data-testid={`export-${f}`} onClick={() => { setOpen(false); void exportProject(store, f); }}>
               <span>{FORMAT_INFO[f].label}</span>
@@ -299,25 +290,9 @@ export function ProjectSettingsDialog({ store, onClose }: { store: ProjectStore;
   const [sceneNewPage, setSceneNewPage] = useState(sceneNewPageDefault(d.template, d.settings.sceneNewPage));
   const [autoContd, setAutoContd] = useState(d.settings.autoContd ?? store.template.id === "screenplay");
   const essay = store.template.id === "essay";
-  const book = store.template.id === "book";
-  const [sceneBreak, setSceneBreak] = useState<SceneBreakStyle>(d.settings.sceneBreak ?? "asterisks");
+  const normalBreak = defaultSceneBreak(store.template.id);
+  const [sceneBreak, setSceneBreak] = useState<SceneBreakStyle>(d.settings.sceneBreak ?? normalBreak ?? "asterisks");
   const [breakImage, setBreakImage] = useState<string | undefined>(d.settings.sceneBreakImage);
-  const [breakPreview, setBreakPreview] = useState<string | null>(null);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the old picture must not show while the new one loads
-    setBreakPreview(null);
-    if (breakImage) void imageUrl(store.abs(breakImage)).then(setBreakPreview, () => setBreakPreview(null));
-  }, [store, breakImage]);
-  const chooseBreakImage = async () => {
-    const f = await pickImage();
-    if (!f) return;
-    try {
-      setBreakImage(await store.addImage(`scene-break-${f.name}`, f));
-      setSceneBreak("image");
-    } catch (e) {
-      store.toast(`Could not add the picture: ${(e as Error).message}`, "error");
-    }
-  };
   const [essayStyle, setEssayStyle] = useState<EssayStyle | "chicago">(d.settings.essayStyle ?? "mla");
   const [notePlacement, setNotePlacement] = useState<NotePlacement>(d.settings.notePlacement ?? "footnotes");
   const [instructor, setInstructor] = useState(d.settings.instructor ?? "");
@@ -328,10 +303,10 @@ export function ProjectSettingsDialog({ store, onClose }: { store: ProjectStore;
   const [zineGuides, setZineGuides] = useState(d.settings.zineGuides !== false);
   const save = async () => {
     const essaySettings = essay ? { essayStyle, notePlacement, instructor, course, date } : {};
-    const bookSettings = book ? { sceneBreak: sceneBreak === "image" && !breakImage ? ("asterisks" as const) : sceneBreak, sceneBreakImage: breakImage } : {};
+    const breakSettings = normalBreak ? { sceneBreak, sceneBreakImage: breakImage } : {};
     const scriptSettings = script ? { sceneNewPage, autoContd } : {};
     const zineSettings = zine ? { zineLayout: zineLayoutId, zineGuides } : {};
-    await store.updateMeta({ title: title.trim() || "Untitled", subtitle: subtitle.trim(), author, contact, settings: { titlePage, paper, ...essaySettings, ...bookSettings, ...scriptSettings, ...zineSettings } });
+    await store.updateMeta({ title: title.trim() || "Untitled", subtitle: subtitle.trim(), author, contact, settings: { titlePage, paper, ...essaySettings, ...breakSettings, ...scriptSettings, ...zineSettings } });
     onClose();
   };
   // Every format: a title page typed like any other page, which replaces the automatic one.
@@ -461,36 +436,18 @@ export function ProjectSettingsDialog({ store, onClose }: { store: ProjectStore;
             </label>
           </>
         )}
-        {book && (
+        {normalBreak && !store.single && (
           <div className="field">
             <span>Scene break</span>
-            <div className="segmented" data-testid="scene-break">
-              {(
-                [
-                  ["asterisks", "* * *"],
-                  ["line", "——"],
-                  ["hearts", "♥ ♥ ♥"],
-                  ["image", "Picture"],
-                ] as [SceneBreakStyle, string][]
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  className={sceneBreak === id ? "on" : ""}
-                  data-testid={`break-${id}`}
-                  onClick={() => (id === "image" && !breakImage ? void chooseBreakImage() : setSceneBreak(id))}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {sceneBreak === "image" && breakImage && (
-              <div className="bg-picker" style={{ marginTop: 6 }}>
-                {breakPreview ? <img className="bg-thumb" style={{ objectFit: "contain" }} src={breakPreview} alt="" /> : <div className="bg-thumb empty" />}
-                <button className="btn small" onClick={() => void chooseBreakImage()} data-testid="break-choose">
-                  Change picture…
-                </button>
-              </div>
-            )}
+            <SceneBreakChoices
+              store={store}
+              style={sceneBreak}
+              image={breakImage}
+              onChange={(style, image) => {
+                setSceneBreak(style);
+                setBreakImage(image);
+              }}
+            />
           </div>
         )}
         {store.template.id !== "book" && !zine && (

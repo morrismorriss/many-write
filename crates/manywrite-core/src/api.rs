@@ -160,6 +160,11 @@ impl Core {
                 self.access.look(&path)?;
                 Ok(json!(path.exists()))
             }
+            "fs.taken" => {
+                let path = path_arg(args, "path")?;
+                self.access.look(&path)?;
+                Ok(json!(fs::taken(&path)))
+            }
             "fs.walk" => {
                 let root = self.readable(args, "path")?;
                 let mut entries = fs::walk(&root)?;
@@ -174,6 +179,13 @@ impl Core {
                 let files: Vec<fs::ProjectFileInput> = arg(args, "files")?;
                 fs::create_project(&root, &directories, &files)?;
                 Ok(Value::Null)
+            }
+            "fs.copyProject" => {
+                let from = self.readable(args, "from")?;
+                let to = self.writable(args, "to")?;
+                let project: String = arg(args, "project")?;
+                let left = fs::copy_project(&from, &to, &project, &|p| self.access.read(p).is_ok())?;
+                Ok(json!(left))
             }
             "fs.rename" => {
                 let (from, to) = (path_arg(args, "from")?, path_arg(args, "to")?);
@@ -230,20 +242,32 @@ impl Core {
                 let report = engine.compile(&source, &elements);
                 Ok(serde_json::to_value(report).unwrap())
             }
-            // Every page as a picture, for the printer. It has its own engine, so the preview keeps its page.
+            // Every page as a picture, for the printer, or only the pages that hold anything of
+            // the elements numbered in `only` (an open scene). It has its own engine, so the preview keeps its page.
             "typst.print" => {
                 let source: String = arg(args, "source")?;
                 let root: Option<String> = arg(args, "root")?;
                 let mut engine = self.export.lock().unwrap_or_else(|e| e.into_inner());
                 engine.set_root(root.map(PathBuf::from));
                 engine.clear_files();
-                let report = engine.compile(&source, &[]);
+                let elements: Vec<ElementSpan> = arg::<Option<_>>(args, "elements")?.unwrap_or_default();
+                let only: Option<Vec<usize>> = arg(args, "only")?;
+                let report = engine.compile(&source, &elements);
                 if !report.ok {
                     let msg = report.errors.first().map(|e| e.message.clone()).unwrap_or_default();
                     return Err(format!("The document could not be typeset: {msg}"));
                 }
+                let on_page = |page: usize| {
+                    only.as_ref().is_none_or(|only| {
+                        only.iter().any(|&i| {
+                            let first = report.element_pages.get(i).copied().unwrap_or(0);
+                            let last = report.element_last_pages.get(i).copied().unwrap_or(0);
+                            first > 0 && (first..=last.max(first)).contains(&page)
+                        })
+                    })
+                };
                 let svgs: Vec<String> =
-                    (0..engine.page_count()).filter_map(|i| engine.page_svg(i)).collect();
+                    (0..engine.page_count()).filter(|i| on_page(i + 1)).filter_map(|i| engine.page_svg(i)).collect();
                 Ok(json!({ "width": report.page_width, "height": report.page_height, "svgs": svgs }))
             }
             "typst.font" => {

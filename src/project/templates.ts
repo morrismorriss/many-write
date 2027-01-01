@@ -1,6 +1,7 @@
 import { call, fsApi, join, permit } from "../lib/backend";
 import { TEMPLATES, type TemplateId } from "../formats/templates";
 import { emptyProject, newId, rootOf, serializeProject, titleFromFile } from "./model";
+import { cleanName, nameProblem } from "./names";
 import { projectReadme } from "./readme";
 
 const MAX_TEMPLATE_SIZE = 32 * 1024 * 1024;
@@ -99,20 +100,21 @@ export async function readTemplate(path: string): Promise<TemplatePackage> {
   return parseTemplateFiles(files);
 }
 
-function folderName(name: string): string {
-  // eslint-disable-next-line no-control-regex -- file names cannot hold control characters
-  let safe = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").trim().replace(/[. ]+$/g, "").slice(0, 100);
-  if (!safe || safe === "." || safe === "..") safe = "Template";
-  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(safe)) safe += "-project";
-  return safe;
-}
+/** The name the "Project name" field starts with: the template's own, cleaned up if it cannot name a folder. */
+export const suggestedName = (template: TemplatePackage) => cleanName(template.name, "Template");
 
-/** Create a native Many Write project without replacing any existing folder. */
-export async function createFromTemplate(location: string, template: TemplatePackage): Promise<string> {
+/**
+ * Create a native Many Write project called `name` without replacing any existing folder.
+ * The template's own template.json is kept as it came.
+ */
+export async function createFromTemplate(location: string, template: TemplatePackage, name: string): Promise<string> {
+  const title = name.trim();
+  const problem = nameProblem(title);
+  if (problem) throw new Error(problem);
   const type = template.type;
   const format = TEMPLATES[type];
-  const root = join(location, folderName(template.name));
-  const data = emptyProject(template.name, type, "", format.titlePageDefault);
+  const root = join(location, title);
+  const data = emptyProject(title, type, "", format.titlePageDefault);
   const manuscript = rootOf(data, "manuscript");
   const files = template.documents.map((doc) => {
     const id = newId();
@@ -120,7 +122,7 @@ export async function createFromTemplate(location: string, template: TemplatePac
     return { path: `manuscript/${doc.file}`, content: doc.content };
   });
   files.push({ path: "template.json", content: template.manifest.endsWith("\n") ? template.manifest : `${template.manifest}\n` });
-  files.push({ path: "README.md", content: projectReadme(template.name, format) });
+  files.push({ path: "README.md", content: projectReadme(title, format) });
   files.push({ path: "project.json", content: serializeProject(data) });
   await permit("create", root);
   await fsApi.createProject(

@@ -560,3 +560,96 @@ fn emoji_print_from_the_bundled_face() {
     let text = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
     assert!(text.contains("😀") && text.contains("☕") && text.contains("❤"), "{text:?}");
 }
+
+/// Every scene break style in every format that offers them, typeset and drawn.
+#[test]
+fn scene_breaks_look_as_chosen_on_the_page() {
+    let dir = std::env::temp_dir().join(format!("mw-breaks-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(dir.join("assets/mark.svg"), r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10"><rect width="40" height="10" fill="#123456"/></svg>"##).unwrap();
+    for (template, kind) in [("book", "scene_break"), ("article", "scene_break"), ("essay", "scene_break"), ("document", "divider")] {
+        let mut drawn = Vec::new();
+        for style in ["", "asterisks", "stars", "line", "hearts", "image"] {
+            let arg = match style {
+                "" => String::new(),
+                "image" => ", scene-break: \"image\", scene-break-image: \"/assets/mark.svg\"".to_string(),
+                s => format!(", scene-break: \"{s}\""),
+            };
+            let header = format!("#import \"/mw/{template}.typ\": *\n#show: conf.with(title: \"T\", title-page: false{arg})\n");
+            let (src, els) = build(&header, &[("paragraph", "Before.".into()), (kind, String::new()), ("paragraph", "After.".into())]);
+            let mut engine = Engine::new();
+            engine.set_root(Some(dir.clone()));
+            let report = engine.compile(&src, &els);
+            assert!(report.ok, "{template} {style}: {:?}", report.errors);
+            let text = engine.page_text(0).unwrap_or_default();
+            // No empty boxes: every mark is a drawn shape or a letter some bundled font has.
+            assert!(report.warnings.iter().all(|w| !w.message.contains("font")), "{template} {style}: {:?}", report.warnings);
+            let svg = engine.page_svg(0).unwrap();
+            match style {
+                "hearts" => assert!(text.contains('♥'), "{template}: {text}"),
+                "image" => assert!(svg.contains("<image"), "{template}"),
+                "stars" | "line" => assert!(!text.contains('*') && !text.contains('∗'), "{template} {style}: {text}"),
+                _ => {}
+            }
+            assert!(engine.pdf().unwrap().starts_with(b"%PDF"));
+            drawn.push(svg);
+        }
+        // The style nothing was chosen for is the one it always was: asterisks, or a document's full line.
+        assert_eq!(drawn[0] == drawn[1], template != "document", "{template}");
+        for i in 1..drawn.len() {
+            for j in i + 1..drawn.len() {
+                assert_ne!(drawn[i], drawn[j], "{template}: styles {i} and {j} look alike");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every symbol the picker offers (src/components/symbols.json), in regular, bold and italic.
+#[test]
+fn every_symbol_prints_in_every_format() {
+    let list: Vec<serde_json::Value> = serde_json::from_str(include_str!("../../../src/components/symbols.json")).unwrap();
+    let symbols: Vec<String> = list.iter().map(|s| s["c"].as_str().unwrap().to_string()).collect();
+    assert!(symbols.len() > 120);
+    let lines: String = symbols.iter().map(|s| format!("#[{s}] *#[{s}]* _#[{s}]_ ")).collect();
+    let mut sources: Vec<(String, String)> = [("stage-play", "dialogue"), ("screenplay", "action"), ("book", "paragraph"), ("article", "paragraph"), ("essay", "paragraph"), ("document", "paragraph"), ("poem", "line")]
+        .iter()
+        .map(|(t, kind)| (t.to_string(), format!("#import \"/mw/{t}.typ\": *\n#show: conf.with(title: \"T\", title-page: false)\n#el(\"{kind}\", none)[{lines}]\n")))
+        .collect();
+    for font in ["Libertinus Serif", "Courier Prime", "Work Sans", "Playfair Display", "Bebas Neue", "Permanent Marker", "Special Elite"] {
+        sources.push((format!("zine in {font}"), format!("#import \"/mw/zine.typ\": *\n#zine-text((font: \"{font}\", size: 9pt), left)[{lines}]\n")));
+    }
+    for (name, src) in sources {
+        let mut engine = Engine::new();
+        let report = engine.compile(&src, &[]);
+        assert!(report.ok, "{name}: {:?}", report.errors);
+        let drawn: Vec<_> = (0..engine.page_count()).flat_map(|i| engine.page_fonts(i)).collect();
+        let text: String = drawn.iter().map(|d| d.0.as_str()).collect();
+        for s in &symbols {
+            assert!(text.matches(s.as_str()).count() >= 3, "{name}: {s} is not on the page");
+        }
+        for (text, font, whole) in &drawn {
+            assert!(whole, "{name}: an empty box for {text:?} in {font}");
+            let script = name == "stage-play" || name == "screenplay";
+            assert!(!script || font == "Courier Prime" || font == "Cousine", "{name}: {text:?} is in {font}, which is not as wide as Courier Prime");
+        }
+        assert!(engine.pdf().unwrap().starts_with(b"%PDF"));
+    }
+}
+
+/// A script full of Greek breaks its lines and pages exactly where the same script in Latin letters does.
+#[test]
+fn symbols_keep_a_scripts_page_count() {
+    for template in ["stage-play", "screenplay"] {
+        let pages = |from: char, to: char| {
+            let items: Vec<_> = play_items().into_iter().map(|(k, t)| (k, if k == "dialogue" { t.replace(from, &to.to_string()) } else { t })).collect();
+            let (src, els) = build(&format!("#import \"/mw/{template}.typ\": *\n#show: conf.with(title: \"T\", title-page: false)\n"), &items);
+            let mut engine = Engine::new();
+            assert!(engine.compile(&src, &els).ok);
+            (0..engine.page_count()).map(|i| engine.page_text(i).unwrap().replace(to, &from.to_string()).replace(' ', "")).collect::<Vec<_>>()
+        };
+        for (from, to) in [('o', 'ω'), ('e', '→'), ('t', '≈')] {
+            assert_eq!(pages(from, from), pages(from, to), "{template} with {to}");
+        }
+    }
+}

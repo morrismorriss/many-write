@@ -1,31 +1,32 @@
-// The emoji face the typesetter prints with, loaded into the webview so an emoji
-// looks on screen the way it will look on the page: drawn in outline, from the
-// bundled Noto Emoji, rather than the computer's own colour emoji.
+// The emoji and symbol faces the typesetter prints with, loaded into the webview so
+// both look on screen the way they will look on the page: emoji in outline, from the
+// bundled Noto Emoji, rather than the computer's own colour emoji; letters a writing
+// font lacks (Greek, arrows…) from the bundled Cousine.
 
 import { call } from "./backend";
 
-/** The CSS family name; every writing font stack lists it after its own faces. */
-export const EMOJI_FAMILY = "MW Emoji";
+/** The CSS family names; every writing font stack lists them after its own faces. */
+const FACES = [
+  { css: "MW Emoji", family: "Noto Emoji", bold: false, italic: false },
+  ...[false, true].flatMap((bold) => [false, true].map((italic) => ({ css: "MW Symbols", family: "Cousine", bold, italic }))),
+];
 
 let loading: Promise<void> | null = null;
 
-/** Load the bundled emoji face once. A failure leaves the system's emoji in place. */
+/** Load the bundled faces once. A failure leaves the system's fonts in place. */
 export function loadEmojiFont(): Promise<void> {
-  if (loading) return loading;
-  loading = (async () => {
-    try {
-      // document.fonts.check() is true for a family with no faces at all, so look
-      // for the face itself.
-      const bare = (f: string) => f.replace(/^["']|["']$/g, "");
-      if ([...document.fonts].some((f) => bare(f.family) === EMOJI_FAMILY)) return;
-      const b64 = await call<string>("typst.font", { family: "Noto Emoji", bold: false, italic: false });
-      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-      const face = new FontFace(EMOJI_FAMILY, bytes);
-      await face.load();
-      document.fonts.add(face);
-    } catch {
-      /* no bundled face: the system emoji font is close enough */
-    }
-  })();
+  loading ??= Promise.all(
+    FACES.map(async (f) => {
+      try {
+        const b64 = await call<string>("typst.font", { family: f.family, bold: f.bold, italic: f.italic });
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const face = new FontFace(f.css, bytes, { weight: f.bold ? "700" : "400", style: f.italic ? "italic" : "normal" });
+        await face.load();
+        document.fonts.add(face);
+      } catch {
+        /* no bundled face: the system's font is close enough */
+      }
+    }),
+  ).then(() => undefined);
   return loading;
 }
