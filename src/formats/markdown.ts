@@ -792,12 +792,14 @@ export function parsePoem(text: string): ParsedDoc {
 export function serializePoem(doc: ParsedDoc): string {
   const out: string[] = [];
   const bs = doc.blocks;
+  // Empty lines above the title are only on screen: the title is always the file's first line.
   let k = 0;
-  if (bs[0]?.type === "title") {
-    const t = serializeRuns(bs[0].runs).trim();
+  while (bs[k]?.type === "line" && !bs[k].runs.some((r) => r.text)) k++;
+  if (bs[k]?.type === "title") {
+    const t = serializeRuns(bs[k].runs).trim();
     if (t) out.push(`# ${t}`, "");
-    k = 1;
-  }
+    k++;
+  } else k = 0;
   for (; k < bs.length; k++) {
     const raw = serializeRuns(bs[k].runs);
     const indent = raw.match(/^[ \t]*/)![0];

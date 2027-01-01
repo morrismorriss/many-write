@@ -17,6 +17,13 @@ import { imageUrl, pickImage } from "../lib/backend";
 import { ChevronDown } from "../components/icons";
 import { sceneBreakText } from "../formats/typst";
 
+/** What the keys do in this format, shown under the editor. */
+function editorHint(template: Template): string {
+  if (!template.tabCycle.length) return "Type / for blocks · Tab indents";
+  const enter = template.emptyCycle.length ? "Enter on an empty line switches type" : "Enter after a heading starts text";
+  return `Tab cycles types · ${enter} · / for the menu`;
+}
+
 /** Books: the scene break divider the writer chose, shown in the editor as on the page. */
 function useSceneBreakStyle(store: ProjectStore, template: Template): React.CSSProperties | undefined {
   const s = store.data.settings;
@@ -233,7 +240,7 @@ export function EditorPane({ store, docId, template, onCursor, header, guides = 
                 </button>
               ))}
               <div className="menu-hint">
-                {template.tabCycle.length ? "Tab cycles types · Enter on an empty line switches type · / for the menu" : "Type / for blocks · Tab indents"}
+                {editorHint(template)}
               </div>
             </div>
           )}

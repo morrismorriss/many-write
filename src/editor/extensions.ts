@@ -859,7 +859,20 @@ class PopupView {
 
 // ---------------------------------------------------------------- Enter
 
-function handleEnter(view: EditorView, template: Template): boolean {
+/** Lines that head what follows. Pressing Enter never makes two of these in a row (a song's title flows on its own). */
+const HEADINGS: ElementType[] = ["title", "heading", "subheading", "scene_heading"];
+
+/** The line of text a heading leads to: a stage direction, action, a line of a poem or a paragraph. */
+const textAfter = (template: Template, heading: ElementType): ElementType => template.afterEnter[heading] ?? "paragraph";
+
+/** Is line `index` of the document a heading? */
+function isHeadingLine(doc: PMNode, index: number): boolean {
+  const line = index >= 0 && index < doc.childCount ? doc.child(index) : null;
+  return line?.type.name === "element" && HEADINGS.includes(line.attrs.type as ElementType);
+}
+
+/** What Enter does on a line. It only needs the view's state and dispatch, so it can be tested without a window. */
+export function handleEnter(view: Pick<EditorView, "state" | "dispatch">, template: Template): boolean {
   const { state } = view;
   let tr = state.tr;
   if (!state.selection.empty) tr = tr.deleteSelection();
@@ -904,9 +917,14 @@ function handleEnter(view: EditorView, template: Template): boolean {
   if (blank && exit && state.selection.empty) return setLineType(state, view.dispatch, exit);
   // Enter on an empty line: cycle its type (character -> direction -> transition -> ...).
   if (blank && template.emptyCycle.length && state.selection.empty) {
-    return setLineType(state, view.dispatch, cycleNext(template.emptyCycle, type));
+    let next = cycleNext(template.emptyCycle, type);
+    // Right above or below a scene heading there is no second one: the cycle skips it.
+    const index = $pos.index(0);
+    if (HEADINGS.includes(next) && (isHeadingLine(state.doc, index - 1) || isHeadingLine(state.doc, index + 1))) next = cycleNext(template.emptyCycle, next);
+    return setLineType(state, view.dispatch, next);
   }
 
+  const heading = HEADINGS.includes(type);
   let at = tr.selection.from;
   const $at = tr.doc.resolve(at);
   const offset = $at.parentOffset;
@@ -916,12 +934,15 @@ function handleEnter(view: EditorView, template: Template): boolean {
   if (atEnd) at = $at.end();
 
   if (offset === 0 && size > 0) {
-    // Cursor at the start: open an empty line of the same type above.
-    tr = tr.insert(blockStart, state.schema.nodes.element.create({ type, indent, sim, sender: node.attrs.sender }));
+    // Cursor at the start: open an empty line of the same type above (of text, above a heading).
+    tr = tr.insert(blockStart, state.schema.nodes.element.create({ type: heading ? textAfter(template, type) : type, indent, sim, sender: node.attrs.sender }));
     view.dispatch(tr.scrollIntoView());
     return true;
   }
-  let nextType = atEnd ? (template.afterEnter[type] ?? type) : type;
+  // Enter inside a heading keeps the first half a heading; the rest becomes text.
+  let nextType = heading ? textAfter(template, type) : atEnd ? (template.afterEnter[type] ?? type) : type;
+  // The line after a transition is a scene heading, unless one already follows.
+  if (HEADINGS.includes(nextType) && isHeadingLine(tr.doc, $at.index(0) + 1)) nextType = textAfter(template, nextType);
   if (nextType === "todo_done") nextType = "todo";
   if (atEnd) nextType = songAware(tr.doc, $at.index(0) + 1, nextType, template);
   // In a simultaneous row, Enter after the last speech of a column opens the next speaker's
