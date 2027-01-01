@@ -8,6 +8,8 @@ What's new in Many Write, newest version first.
 
 - A **Print** button above the preview, and **Print…** in the File menu.
 
+- Group chats: text messages in books, articles and documents can show who sent each one. Click **Name** beside a text (or press Shift+Tab in it). The next text keeps the same name.
+
 ### Changed
 
 - The File menu is shorter: **New document…** and **Open document…** are gone from it. **Open document…** is still on the start screen, and New project has a Document format.

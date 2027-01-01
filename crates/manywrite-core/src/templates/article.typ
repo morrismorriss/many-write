@@ -24,9 +24,9 @@
   body
 }
 
-#let el(kind, prev, body) = {
+#let el(kind, prev, sender: none, body) = {
   if kind in ("text_left", "text_right") {
-    text-bubble(kind, prev, body)
+    text-bubble(kind, prev, body, sender: sender)
   } else if kind == "title" {
     block(sticky: true, above: 1.5em, below: 0.8em, text(size: 18pt, weight: "bold", body))
   } else if kind == "heading" {

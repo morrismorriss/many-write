@@ -1,7 +1,7 @@
 // Text-based exports built in the UI: Fountain and Final Draft (.fdx) XML,
 // plus the neutral block list the core turns into .docx and .epub.
 
-import { blockText, serializeRuns, serializeScript, underlineEdgesOutside, type Block, type Note, type Run } from "./markdown";
+import { blockText, isBubble, serializeRuns, serializeScript, underlineEdgesOutside, type Block, type Note, type Run } from "./markdown";
 import { bookChapters, contdLines, essayDate, sceneBreakText, type ManuscriptItem, type ProjectMeta } from "./typst";
 import { isListType, listNumbers, MAX_INDENT, type Template } from "./templates";
 import { findTitlePages, stackColumns, titlePageParts, type MatterItem } from "./titlepage";
@@ -359,14 +359,14 @@ export function toExportDoc(template: Template, meta: ProjectMeta, items: Manusc
       if (template.mode === "notes") {
         const k = exportKind(b, nums[i]);
         const indent = isListType(b.type) ? Math.min(b.indent ?? 0, MAX_INDENT) : 0;
-        blocks.push({ kind: k.kind, runs: exportRuns(k.prefix ? [{ text: k.prefix }, ...b.runs] : b.runs, item), ...(indent ? { indent } : {}) });
+        blocks.push({ kind: k.kind, runs: exportRuns(k.prefix ? [{ text: k.prefix }, ...b.runs] : withSender(b, b.runs), item), ...(indent ? { indent } : {}) });
         continue;
       }
       if (b.type === "scene_break" && meta.sceneBreak && meta.sceneBreak.style !== "asterisks") {
         blocks.push({ kind: b.type, runs: [{ text: sceneBreakText(meta.sceneBreak.style) }] });
         continue;
       }
-      blocks.push({ kind: b.type, runs: exportRuns(normalizeRuns(b), item), ...(script && b.sim !== undefined ? { sim: b.sim } : {}) });
+      blocks.push({ kind: b.type, runs: exportRuns(withSender(b, normalizeRuns(b)), item), ...(script && b.sim !== undefined ? { sim: b.sim } : {}) });
     }
   }
   const doc: ExportDoc = { title: meta.title || "Untitled", author: meta.author, template: template.id, lang: "en", id: `urn:uuid:${projectId}`, blocks };
@@ -378,6 +378,9 @@ export function toExportDoc(template: Template, meta: ProjectMeta, items: Manusc
   if (notes.length) doc.notes = notes;
   return doc;
 }
+
+/** Word and e-readers have no room beside a text message, so the sender's name opens it, in bold. */
+const withSender = (b: Block, runs: Run[]): Run[] => (isBubble(b.type) && b.sender ? [{ text: `${b.sender}: `, bold: true }, ...runs] : runs);
 
 /** Notion-style blocks (Document format) as plain styles Word and e-readers understand. */
 function exportKind(b: Block, n: number): { kind: string; prefix?: string } {

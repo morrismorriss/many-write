@@ -43,6 +43,8 @@ export interface Block {
   indent?: number;
   /** Scripts: the speaker's column in a simultaneous row (0 = leftmost). Absent = a normal line. */
   sim?: number;
+  /** Text messages: who sent it, shown beside the bubble (group chats). */
+  sender?: string;
   /** Zines: where the text or picture sits on its page. */
   box?: ZineBox;
 }
@@ -631,10 +633,10 @@ export function parseProse(text: string, hasTitle: boolean, citations = false): 
         q.push(lines[i].trim().replace(/^>\s?/, ""));
         i++;
       }
-      const bubble = q[0].match(/^\[!text-(left|right)\]\s*(.*)$/i);
+      const bubble = readBubble(q[0]);
       if (bubble) {
-        q[0] = bubble[2];
-        blocks.push({ type: bubble[1].toLowerCase() === "left" ? "text_left" : "text_right", runs: inline(joinSoft(q.filter((l, k) => l || k > 0))) });
+        q[0] = bubble.text;
+        blocks.push({ ...bubble.block, runs: inline(joinSoft(q.filter((l, k) => l || k > 0))) });
         continue;
       }
       blocks.push({ type: "quote", runs: inline(joinSoft(q)) });
@@ -740,7 +742,7 @@ export function serializeProse(doc: ParsedDoc): string {
         break;
       case "text_left":
       case "text_right":
-        if (text) parts.push(bubbleLines(b.type, text));
+        if (text) parts.push(bubbleLines(b, text));
         break;
       default:
         if (text) parts.push(/^(#{1,6}\s|>|[-+]\s|(\*\s*){3,}$|(-\s*){3,}$|&nbsp;$|->.*<-$|!\[|\[\^[^\]\s]+\]:)/.test(text) ? "\\" + text : text);
@@ -807,9 +809,26 @@ export function serializePoem(doc: ParsedDoc): string {
   return (doc.frontMatter ?? "") + out.join("\n") + (out.length ? "\n" : "");
 }
 
-/** A text-message bubble: an Obsidian-style callout, `> [!text-left] Hi`. Later lines continue it. */
-function bubbleLines(type: ElementType, text: string): string {
-  const side = type === "text_left" ? "left" : "right";
+export const isBubble = (type: string) => type === "text_left" || type === "text_right";
+
+/** A sender's name as it can be stored: one line, without the characters that end it in the file. */
+export const cleanSender = (name: string) => name.replace(/[\][|\s]+/g, " ").trim();
+
+/** The first line of a text-message bubble (without its ">"), or null if it is something else. */
+function readBubble(line: string): { block: Pick<Block, "type" | "sender">; text: string } | null {
+  const m = line.match(/^\[!text-(left|right)(?:\|([^\]]*))?\]\s*(.*)$/i);
+  if (!m) return null;
+  const sender = cleanSender(m[2] ?? "");
+  return { block: { type: m[1].toLowerCase() === "left" ? "text_left" : "text_right", ...(sender ? { sender } : {}) }, text: m[3] };
+}
+
+/**
+ * A text-message bubble: an Obsidian-style callout, `> [!text-left] Hi`, or with its
+ * sender's name, `> [!text-left|Sam] Hi`. Later lines continue it.
+ */
+function bubbleLines(b: Block, text: string): string {
+  const sender = cleanSender(b.sender ?? "");
+  const side = (b.type === "text_left" ? "left" : "right") + (sender ? `|${sender}` : "");
   return text
     .split("\n")
     .map((l, k) => (k ? `> ${l}` : `> [!text-${side}] ${l}`))
@@ -871,12 +890,11 @@ export function parseNotes(text: string): ParsedDoc {
       const q: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith(">")) q.push(lines[i++].trim().replace(/^>\s?/, ""));
       i--;
-      const bubble = q[0].match(/^\[!text-(left|right)\]\s*(.*)$/i);
+      const bubble = readBubble(q[0]);
       const call = q[0].match(/^\[!\w+\][-+]?\s*(.*)$/);
-      if (bubble) q[0] = bubble[2];
+      if (bubble) q[0] = bubble.text;
       else if (call) q[0] = call[1];
-      const type: ElementType = bubble ? (bubble[1].toLowerCase() === "left" ? "text_left" : "text_right") : call ? "callout" : "quote";
-      blocks.push({ type, runs: parseInline(q.filter((l, k) => l || k > 0).join("\n")) });
+      blocks.push({ ...(bubble?.block ?? { type: call ? "callout" : "quote" }), runs: parseInline(q.filter((l, k) => l || k > 0).join("\n")) });
     } else {
       blocks.push({ type: "paragraph", runs: whole(t) });
     }
@@ -930,7 +948,7 @@ export function serializeNotes(doc: ParsedDoc): string {
       case "quote": line = text.split("\n").map((l) => `> ${l}`).join("\n"); break;
       case "callout": line = text.split("\n").map((l, k) => (k ? `> ${l}` : `> [!note] ${l}`)).join("\n"); break;
       case "text_left":
-      case "text_right": line = bubbleLines(b.type, text); break;
+      case "text_right": line = bubbleLines(b, text); break;
       default:
         line = text.split("\n").map(escapeNoteLine).join("\\\n");
     }
