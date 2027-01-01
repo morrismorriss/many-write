@@ -384,7 +384,7 @@ export class ProjectStore {
   }
 
   async close() {
-    await this.flushAll();
+    await this.settle();
     this.closed = true;
     this.clearHistory();
     if (this.pollTimer) window.clearInterval(this.pollTimer);
@@ -1564,6 +1564,21 @@ export class ProjectStore {
     await this.queue;
   }
 
+  /** What is typed in the project right now, to tell whether more was typed since. */
+  private typed(): string {
+    return [...this.docs.values()].map((d) => d.rev).join() + [...this.notes.values()].map((n) => n.text).join("\n");
+  }
+
+  /** Save everything, and then whatever was typed while saving. False if something can't be saved. */
+  async settle(): Promise<boolean> {
+    for (;;) {
+      const before = this.typed();
+      await this.flushAll().catch(() => {});
+      if (!this.isDirty()) return true;
+      if (before === this.typed()) return false; // nothing new: it is the saving that fails
+    }
+  }
+
   /**
    * Part of the app stopped working: save what was typed, then check the files really hold it.
    * A document the crash left empty or unreadable never replaces a good file. True when
@@ -1598,11 +1613,10 @@ export class ProjectStore {
       return files.every(([, hash], i) => hashes[i] === hash);
     };
     // Only part of the window stopped, so the writer may still be typing: look again after the newest words.
-    const typed = () => [...this.docs.values()].map((d) => d.rev).join() + [...this.notes.values()].map((n) => n.text).join("\n");
     for (let n = 0; n < 20; n++) {
-      const before = typed();
+      const before = this.typed();
       if (await onDisk().catch(() => false)) return whole;
-      if (n && before === typed()) return false; // nothing new: it is the saving that fails
+      if (n && before === this.typed()) return false; // nothing new: it is the saving that fails
       await new Promise((r) => window.setTimeout(r, 100));
     }
     return false;

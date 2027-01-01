@@ -10,11 +10,33 @@ export const session: {
   left: boolean;
 } = { store: null, left: false };
 
-/** Save and close a project. False if a save failed and the writer chose to stay. */
-export async function leaveProject(store: ProjectStore | null): Promise<boolean> {
-  if (!store) return true;
-  await store.flushAll().catch(() => {});
-  if (store.isDirty() && !(await confirmFirst({ title: "Close this project without saving?", detail: "Some changes could not be saved and will be lost.", yes: "Close anyway", danger: true }))) return false;
-  await store.close().catch(() => {});
-  return true;
+let leaving = false;
+
+/**
+ * Save and close a project, then show what comes `next`. Until that is on screen the old project
+ * takes no typing or clicks: it is closed, so nothing more would be saved. False if a save failed
+ * and the writer chose to stay, or if the window is already on its way to another project.
+ */
+export async function leaveProject(store: ProjectStore | null, next: () => Promise<void> | void = () => {}): Promise<boolean> {
+  if (leaving) return false;
+  leaving = true;
+  const app = document.getElementById("root");
+  const focused = document.activeElement;
+  // A title being typed is saved when its field loses focus.
+  if (store && focused instanceof HTMLElement) focused.blur();
+  if (store && app) app.inert = true;
+  try {
+    // The question is outside #root, so it can be answered.
+    if (store && !(await store.settle()) && !(await confirmFirst({ title: "Close this project without saving?", detail: "Some changes could not be saved and will be lost.", yes: "Close anyway", danger: true }))) {
+      if (app) app.inert = false;
+      if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+      return false;
+    }
+    await store?.close().catch(() => {});
+    await next();
+    return true;
+  } finally {
+    leaving = false;
+    if (app) app.inert = false;
+  }
 }

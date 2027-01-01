@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { ProjectStore } from "./project/store";
 import { Welcome } from "./components/Welcome";
 import { Workspace } from "./components/Workspace";
@@ -84,7 +85,8 @@ export function App() {
     });
   }, []);
 
-  const leaveCurrent = () => leaveProject(store);
+  /** Put a project (or the start screen) on screen at once, so the closed one can't be typed in. */
+  const show = (s: ProjectStore | null) => flushSync(() => setStore(s));
 
   /** Say what went wrong, where the writer is looking: over the open project, or on the start screen. */
   const report = (e: unknown) => (store ? store.toast((e as Error).message, "error") : setError((e as Error).message));
@@ -104,18 +106,20 @@ export function App() {
       report(e);
       return;
     }
-    if (!(await leaveCurrent())) return;
-    try {
-      // A single markdown/text/Fountain file opens on its own; anything else is a project folder.
-      const s = /\.(md|markdown|txt|fountain|spmd)$/i.test(root) ? await ProjectStore.openSingle(root) : await ProjectStore.open(root);
-      setStore(s);
-      // A project remembers the theme it was last written in.
-      if (s.data.theme) setSettings({ theme: s.data.theme });
-      return s;
-    } catch (e) {
-      setStore(null);
-      setError((e as Error).message);
-    }
+    let opened: ProjectStore | undefined;
+    await leaveProject(store, async () => {
+      try {
+        // A single markdown/text/Fountain file opens on its own; anything else is a project folder.
+        opened = /\.(md|markdown|txt|fountain|spmd)$/i.test(root) ? await ProjectStore.openSingle(root) : await ProjectStore.open(root);
+        show(opened);
+        // A project remembers the theme it was last written in.
+        if (opened.data.theme) setSettings({ theme: opened.data.theme });
+      } catch (e) {
+        show(null);
+        setError((e as Error).message);
+      }
+    });
+    return opened;
   };
 
   /** After "Save as": go on in the copy, with a way back. */
@@ -144,11 +148,7 @@ export function App() {
     if (p) setTemplatePath(p);
   };
 
-  const closeProject = async () => {
-    if (!(await leaveCurrent())) return false;
-    setStore(null);
-    return true;
-  };
+  const closeProject = () => leaveProject(store, () => show(null));
 
   // Save before the window closes.
   useEffect(() => {
@@ -161,13 +161,8 @@ export function App() {
       void import("@tauri-apps/api/window").then(({ getCurrentWindow }) =>
         getCurrentWindow()
           .onCloseRequested(async (event) => {
-            try {
-              await store.flushAll();
-            } catch {
-              /* reported below */
-            }
             // A failed save or an unsettled outside edit: don't lose the typing without asking.
-            if (store.isDirty() && !(await confirmFirst({ title: "Close Many Write without saving?", detail: "Some changes could not be saved and will be lost.", yes: "Close anyway", danger: true }))) event.preventDefault();
+            if (!(await store.settle()) && !(await confirmFirst({ title: "Close Many Write without saving?", detail: "Some changes could not be saved and will be lost.", yes: "Close anyway", danger: true }))) event.preventDefault();
           })
           .then((u) => {
             // The effect may have been cleaned up while the listener was being registered.

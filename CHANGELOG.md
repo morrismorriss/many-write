@@ -16,6 +16,7 @@ What's new in Many Write, newest version first.
 
 ### Fixed
 
+- Words typed while you switch projects, close a project or quit are no longer lost. Typing at that moment could also bring up a "Close without saving?" question when nothing was wrong.
 - Greek letters, arrows and other signs that a script or zine font lacks are now drawn in one matching font. In scripts they are as wide as the other letters, so they don't change where lines break.
 - Your own scene break picture is now used in Word files and e-books too, which used to show asterisks. If the picture's file is missing, you get asterisks instead of a preview that stops working.
 - A divider in a document is now a line in Word files and e-books, as on the page. It used to become asterisks.
