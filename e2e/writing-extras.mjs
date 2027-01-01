@@ -179,6 +179,47 @@ await sleep(2500);
 const docFile = fs.readdirSync(path.join(root, "manuscript"))[0];
 ok(fs.readFileSync(path.join(root, "manuscript", docFile), "utf8").includes("> [!text-right] On my way"), "documents have text bubbles too");
 
+// ---- Group chat: a name beside each text
+const nameField = page.locator(".mw-sender input:visible");
+const chat = () => fs.readFileSync(path.join(root, "manuscript", docFile), "utf8");
+await page.keyboard.press("Shift+Tab");
+await type("Jo");
+await page.keyboard.press("Enter");
+await type("!");
+await page.keyboard.press("Enter");
+await slash("text message (left");
+await nameField.last().click();
+await type("Sam");
+await page.keyboard.press("Enter");
+await type("Who's bringing cake?");
+await page.keyboard.press("Enter");
+await type("Anyone?");
+await page.keyboard.press("Enter");
+await page.keyboard.press("Shift+Tab");
+await type("Priya");
+await page.keyboard.press("Tab");
+await type("Me");
+await page.keyboard.press("Enter");
+await slash("text message (right");
+await type("Thanks");
+await sleep(2500);
+ok(
+  chat() === "> [!text-right|Jo] On my way!\n\n> [!text-left|Sam] Who's bringing cake?\n\n> [!text-left|Sam] Anyone?\n\n> [!text-left|Priya] Me\n\n> [!text-right|Jo] Thanks\n",
+  `names saved with each text, and carried on to the sender's next one (${JSON.stringify(chat())})`,
+);
+const onPage = await pageText((await pageCount()) - 1);
+ok(["Jo", "Sam", "Priya"].every((n) => onPage.includes(n)), "names are on the typeset page");
+await page.screenshot({ path: path.join(SHOTS, "group-chat.png") });
+await page.keyboard.press("Shift+Tab");
+await page.keyboard.press("Backspace");
+await page.keyboard.press("Enter");
+await sleep(1500);
+ok(chat().endsWith("> [!text-right] Thanks\n"), "a name can be taken off again");
+await page.keyboard.press("Control+z");
+await sleep(1500);
+ok(chat().endsWith("> [!text-right|Jo] Thanks\n"), "and undo brings it back");
+
+
 // ---- Emoji from the slash menu, in a book and in a zine box
 root = await newProject("book", "Emoji Book", "Sam Writer");
 ok(await page.evaluate(() => [...document.fonts].some((f) => f.family.includes("MW Emoji") && f.status === "loaded")), "the bundled emoji face is loaded into the editor");

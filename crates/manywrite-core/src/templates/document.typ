@@ -33,10 +33,10 @@
 // Bullets by level: disc, circle, square, then round again.
 #let bullet-marker(level) = ([•], [◦], [▪]).at(calc.rem(level, 3))
 
-#let el(kind, prev, level: 0, prev-level: 0, num: none, body) = {
+#let el(kind, prev, level: 0, prev-level: 0, num: none, sender: none, body) = {
   let gap = 0.9em
   if kind in ("text_left", "text_right") {
-    text-bubble(kind, prev, body)
+    text-bubble(kind, prev, body, sender: sender)
   } else if kind == "title" {
     block(sticky: true, above: 1.6em, below: 0.7em, text(size: 20pt, weight: "bold", body))
   } else if kind == "heading" {

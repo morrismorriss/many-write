@@ -179,7 +179,7 @@ These use markdown that Obsidian also understands:
 | To-do | `- [ ] task`, `- [x] done` |
 | Quote | `> text` |
 | Callout | `> [!note] text` |
-| Text message | `> [!text-left] text` (the other person), `> [!text-right] text` (the phone's owner) |
+| Text message | `> [!text-left] text` (the other person), `> [!text-right] text` (the phone's owner); with its sender's name, `> [!text-left\|Sam] text` (the `\` is only for this table: the file has `[!text-left|Sam]`) |
 | Divider | `---` |
 | Image | `![caption](assets/picture-1a2b3c.png)` |
 
@@ -189,7 +189,7 @@ Ordinary prose markdown. A centred line is written `-> text <-` (MultiMarkdown).
 A page made only of centred lines or quotes (a dedication, an epigraph) is set lower on the page.
 In front and back matter, a `- ` line is a source in a Works Cited list or bibliography, set with a half-inch hanging indent.
 
-Books, articles and essays write text-message bubbles the same way as documents: `> [!text-left] text` and `> [!text-right] text`.
+Books, articles and essays write text-message bubbles the same way as documents: `> [!text-left] text` and `> [!text-right] text`. A group chat's sender goes after a bar: `> [!text-left|Sam] text`. Names cannot contain `[`, `]` or `|`.
 A book's scene-break style is a project setting (`settings.sceneBreak`: `asterisks`, `line`, `hearts` or `image`, with `settings.sceneBreakImage` pointing into `assets/`); the file always says `* * *`.
 
 ## Play collections

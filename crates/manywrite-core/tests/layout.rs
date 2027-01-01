@@ -101,6 +101,24 @@ fn every_template_compiles() {
     }
 }
 
+/// Group chats: the sender's name is on the page beside each text, however long it is.
+#[test]
+fn text_message_senders_are_typeset() {
+    for t in ["book", "article", "document"] {
+        let src = format!(
+            "#import \"/mw/{t}.typ\": *\n#show: conf.with(title: \"T\", author: \"A\")\n#doc-start(\"C\", first: true)\n\
+             #el(\"text_left\", none, sender: \"Sam\")[Hello]\n\
+             #el(\"text_right\", \"text_left\", sender: \"Grandmother Bartholomew-Smythe\")[{}]\n",
+            "A long answer. ".repeat(20)
+        );
+        let mut engine = Engine::new();
+        let report = engine.compile(&src, &[]);
+        assert!(report.ok, "{t}: {:?}", report.errors);
+        let text: String = (0..report.page_count).filter_map(|i| engine.page_text(i)).collect();
+        assert!(text.contains("Sam") && text.contains("Hello") && text.contains("Grandmother"), "{t}: {text}");
+    }
+}
+
 #[test]
 fn book_front_matter_chapter_links_compile() {
     let src = r#"

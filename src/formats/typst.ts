@@ -2,7 +2,7 @@
 // output with the same engine, so they cannot drift apart.
 
 import type { Block, Note, Run } from "./markdown";
-import { blockText, underlineEdgesOutside } from "./markdown";
+import { blockText, isBubble, underlineEdgesOutside } from "./markdown";
 import { opensRow } from "./simultaneous";
 import { linesOf } from "./tableread";
 import { columnsOf, findTitlePages, titlePageParts, type MatterItem } from "./titlepage";
@@ -502,7 +502,8 @@ export function generateTypst(template: Template, meta: ProjectMeta, items: Manu
         prevLevel = level;
       } else prevLevel = 0;
       const simArg = together ? ", sim: true" : "";
-      emit(`#el(${str(b.type)}, ${before}${listArgs}${simArg})[${revMark(item.id, index)}${body}]\n`);
+      const senderArg = isBubble(b.type) && b.sender ? `, sender: ${str(b.sender)}` : "";
+      emit(`#el(${str(b.type)}, ${before}${listArgs}${simArg}${senderArg})[${revMark(item.id, index)}${body}]\n`);
       elements.push({ id: elementId(item.id, index), kind: b.type, start, end: bytes });
       return str(b.type);
     };
