@@ -88,7 +88,7 @@ export function ImportDialog({ path, projectsFolder, onDone, onCancel }: { path:
               <span>Save in</span>
               <div className="path-row">
                 <input value={location} onChange={(e) => setLocation(e.target.value)} data-testid="import-location" />
-                <button className="btn" onClick={() => void pickFolder("Choose where to save", location).then((p) => p && setLocation(p))}>
+                <button className="btn" onClick={() => void pickFolder("saveIn", "Choose where to save", location).then((p) => p && setLocation(p), (e) => setError((e as Error).message))}>
                   Choose…
                 </button>
               </div>

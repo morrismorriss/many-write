@@ -1,4 +1,4 @@
-import { call, fsApi, join } from "../lib/backend";
+import { call, fsApi, join, permit } from "../lib/backend";
 import { TEMPLATES, type TemplateId } from "../formats/templates";
 import { emptyProject, newId, rootOf, serializeProject, titleFromFile } from "./model";
 import { projectReadme } from "./readme";
@@ -122,6 +122,7 @@ export async function createFromTemplate(location: string, template: TemplatePac
   files.push({ path: "template.json", content: template.manifest.endsWith("\n") ? template.manifest : `${template.manifest}\n` });
   files.push({ path: "README.md", content: projectReadme(template.name, format) });
   files.push({ path: "project.json", content: serializeProject(data) });
+  await permit("create", root);
   await fsApi.createProject(
     root,
     ["front-matter", "manuscript", "back-matter", "characters", "research", "archive", "notes"],

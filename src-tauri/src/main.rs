@@ -5,11 +5,14 @@
 #[cfg(target_os = "linux")]
 mod linux_graphics;
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use manywrite_core::access::{Ask, Pick};
 use manywrite_core::Core;
 use serde_json::Value;
 use tauri::Manager;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 /// The one command the UI calls. Runs off the main thread so typesetting a
 /// long script never freezes the window.
@@ -21,31 +24,93 @@ async fn mw_call(core: tauri::State<'_, Arc<Core>>, cmd: String, args: Value) ->
         .map_err(|e| e.to_string())?
 }
 
-/// Show a file or folder in Finder / Explorer / the file manager.
+/// Ask for a file or folder in a system dialog and approve what the writer chose.
+/// This and [`mw_ask`] are the only ways to approve anything: the web side can ask, not answer.
 #[tauri::command]
-fn reveal(path: String) -> Result<(), String> {
-    // The path reaches a system program as an argument, so it must be an absolute
-    // path with no control characters or quotes (which some platforms' argument
-    // handling treats specially) and must not begin with "-" (an option).
-    let p = std::path::Path::new(&path);
-    if !p.is_absolute() || path.chars().any(|c| c.is_control() || c == '"') || path.starts_with('-') {
-        return Err("only plain absolute paths can be revealed".into());
-    }
-    let target = if p.is_dir() { p } else { p.parent().unwrap_or(p) };
-    if target.as_os_str().is_empty() || target.to_string_lossy().starts_with('-') {
-        return Err("that path cannot be revealed".into());
-    }
-    #[cfg(target_os = "macos")]
-    let program = "open";
-    #[cfg(target_os = "windows")]
-    let program = "explorer";
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let program = "xdg-open";
-    let mut cmd = std::process::Command::new(program);
-    cmd.arg(target);
-    #[cfg(target_os = "linux")]
-    linux_graphics::leave_out_of(&mut cmd);
-    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+async fn mw_pick(
+    window: tauri::WebviewWindow,
+    core: tauri::State<'_, Arc<Core>>,
+    pick: Pick,
+    title: String,
+    default_path: Option<String>,
+    extensions: Vec<String>,
+) -> Result<Option<String>, String> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = window.dialog().file().set_title(title);
+        // On Linux only the save dialog belongs to its window, as in the dialog plugin's own commands.
+        if cfg!(not(target_os = "linux")) || pick == Pick::Export {
+            dialog = dialog.set_parent(&window);
+        }
+        if let Some(path) = default_path.filter(|p| !p.is_empty()) {
+            // Windows needs its own separators here.
+            let path: PathBuf = Path::new(&path).components().collect();
+            if path.is_dir() {
+                dialog = dialog.set_directory(path);
+            } else if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
+                dialog = dialog.set_directory(dir).set_file_name(name.to_string_lossy());
+            }
+        }
+        if !extensions.is_empty() {
+            let list: Vec<&str> = extensions.iter().map(String::as_str).collect();
+            let name = match pick {
+                Pick::Picture => "Images".to_string(),
+                Pick::Export => list[0].to_uppercase(),
+                _ => "Documents".to_string(),
+            };
+            dialog = dialog.add_filter(name, &list);
+        }
+        let chosen = match pick {
+            Pick::Document | Pick::Import | Pick::Picture => dialog.blocking_pick_file(),
+            Pick::Export => dialog.blocking_save_file(),
+            Pick::Project | Pick::ProjectsFolder | Pick::SaveIn | Pick::MoveTo | Pick::ExportFolder => dialog.blocking_pick_folder(),
+        };
+        let Some(chosen) = chosen else { return Ok(None) };
+        let path = chosen.into_path().map_err(|e| e.to_string())?;
+        core.access().picked(window.label(), pick, &path)?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// May the web side use this path, which no dialog gave it (typed, or from the recent list)?
+/// If it is not approved yet, a system message asks the writer.
+#[tauri::command]
+async fn mw_ask(window: tauri::WebviewWindow, core: tauri::State<'_, Arc<Core>>, ask: Ask, path: String) -> Result<bool, String> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(real) = core.access().must_ask(ask, Path::new(&path))? else { return Ok(true) };
+        // The real place, after links: that is what gets approved. Without Windows' "\\?\" prefix.
+        let shown: String = real.to_string_lossy().chars().filter(|c| !c.is_control()).collect();
+        let shown = shown.strip_prefix(r"\\?\").unwrap_or(&shown);
+        let what = match ask {
+            Ask::Open if real.is_file() => "open and save this file",
+            Ask::Open => "open and save files in this folder",
+            Ask::Create => "create a project in this folder",
+            Ask::ProjectsFolder => "keep your projects in this folder",
+        };
+        let yes = window
+            .dialog()
+            .message(format!("Allow Many Write to {what}?\n\n{shown}\n\nMany Write only uses files and folders you have chosen. It will remember this one."))
+            .title("Many Write")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("Allow".into(), "Don't Allow".into()))
+            .parent(&window)
+            .blocking_show();
+        if yes {
+            core.access().allow(ask, &real)?;
+        }
+        Ok(yes)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The import or export this window picked a file for is over.
+#[tauri::command]
+fn mw_done(window: tauri::WebviewWindow, core: tauri::State<'_, Arc<Core>>) {
+    core.access().done(window.label());
 }
 
 /// Open a web address (a link clicked in the editor) in the default browser.
@@ -111,7 +176,12 @@ fn main() {
             enable_spellcheck(app);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![mw_call, reveal, open_url])
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<Arc<Core>>().access().done(window.label());
+            }
+        })
+        .invoke_handler(tauri::generate_handler![mw_call, mw_pick, mw_ask, mw_done, open_url])
         .run(tauri::generate_context!())
         .expect("error while running Many Write");
 }

@@ -1,10 +1,13 @@
 // Printing: only the typeset pages reach the printer, never the app around them.
-import { chromium } from "playwright";
+import { createRequire } from "node:module";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
+const { chromium } = createRequire(import.meta.url)("playwright");
+
 const URL = process.env.MW_URL ?? "http://localhost:1420";
-const DIR = process.env.MW_E2E_DIR ?? "/tmp/mw-e2e/projects";
+const DIR = process.env.MW_E2E_DIR ?? fs.mkdtempSync(path.join(os.tmpdir(), "mw-e2e-"));
 fs.mkdirSync(DIR, { recursive: true });
 let failures = 0;
 const ok = (c, msg) => {
@@ -39,6 +42,7 @@ async function printed(name, margin) {
   await page.emulateMedia({ media: null });
   const file = path.join(DIR, `${name}.pdf`);
   await page.pdf({ path: file, preferCSSPageSize: !margin, ...(margin ? { format: "Letter", margin: { top: margin, bottom: margin, left: margin, right: margin } } : {}) });
+  await api("host.pick", { pick: "import", path: file });
   const pages = await api("import.pdfPages", { path: file });
   return { sizes: pages.map((p) => `${Math.round(p.width)}x${Math.round(p.height)}`), app };
 }

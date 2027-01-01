@@ -8,6 +8,10 @@ What's new in Many Write, newest version first.
 
 - The desktop app asks "are you sure?" again, in a small popup that waits for your answer, before it moves something to the trash, deletes a theme, leaves production mode, or closes with changes that could not be saved. It used to go ahead without asking.
 
+### Security
+
+- Many Write now only reads and saves files and folders you have chosen, not anything on your computer. Your projects folder and the projects in your Recent list keep opening as before. If you type a new folder into a "Save in" box, or open an older project from somewhere else, you are asked once and the answer is remembered. Shortcut links (symlinks) inside a project that lead out of it are no longer followed.
+
 ## [0.15.1] - 2027-01-01
 
 ### Added
