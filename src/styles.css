@@ -286,6 +286,23 @@ kbd { font: 11px var(--ui-font); color: var(--muted); }
 .mw-editor .el-text_left { background: color-mix(in srgb, var(--text) 10%, var(--bg)); border-bottom-left-radius: 5px; }
 .mw-editor .el-text_right { margin-left: auto; background: #2f7cf6; color: #fff; border-bottom-right-radius: 5px; }
 .mw-editor .el-text_left + .el-text_left, .mw-editor .el-text_right + .el-text_right { margin-top: 3px; }
+/* The sender's name stands beside the bubble; with no name yet, the field waits in the empty space across from it. */
+.mw-sender { position: relative; height: 0; margin-top: 8px; font: 13px/1.4 var(--ui-font); }
+.mw-sender.again { margin-top: 3px; }
+.mw-sender + p.el { margin-top: 0; }
+.mw-sender input {
+  position: absolute; z-index: 1; top: 5px; width: 90px; padding: 2px 4px; border: 0; border-radius: 4px; outline: none;
+  background: transparent; color: var(--muted); font: inherit; text-overflow: ellipsis;
+}
+.mw-sender input:hover, .mw-sender input:focus { background: var(--hover); color: var(--text); }
+.mw-sender input::-webkit-calendar-picker-indicator { display: none !important; }
+.mw-sender.left input { right: 0; text-align: right; }
+.mw-sender.right input { left: 0; }
+.mw-sender.left:is(.named, :focus-within) input { left: 0; right: auto; }
+.mw-sender.right:is(.named, :focus-within) input { right: 0; left: auto; }
+.mw-sender.left:is(.named, :focus-within) + p.el { margin-left: 96px; }
+.mw-sender.right:is(.named, :focus-within) + p.el { margin-right: 96px; }
+.mw-sender:not(.named, :focus-within, :has(+ .is-here)) input { visibility: hidden; }
 .mw-editor .el-text_right.is-empty::before { color: rgba(255, 255, 255, 0.7); }
 
 /* ---------------------------------------------------------------- folders */

@@ -5,7 +5,7 @@ import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } 
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { Fragment, Slice, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { cycleNext, elementLabel, hasType, inSong, isListType, listNumbers, MAX_INDENT, type ElementType, type NotePlacement, type Template } from "../formats/templates";
-import { parseDoc, serializeDoc, adaptScriptTypes, noteNumbers, type Block, type Run } from "../formats/markdown";
+import { parseDoc, serializeDoc, adaptScriptTypes, cleanSender, isBubble, noteNumbers, type Block, type Run } from "../formats/markdown";
 import { linkTarget, URL_RE } from "../formats/typst";
 import { openUrl } from "../lib/backend";
 import { inTextCitation, noteEntry, sourceLabel, sourceMatches, type CitationStyle, type ReferenceStyle, type Source } from "../formats/citations";
@@ -143,6 +143,12 @@ export const ElementNode = Node.create({
         parseHTML: (el) => Math.max(-1, parseInt(el.getAttribute("data-sim") ?? "-1", 10) || 0),
         renderHTML: (attrs) => (attrs.sim >= 0 ? { "data-sim": String(attrs.sim) } : {}),
       },
+      /** Text messages: who sent it ("" = no name). */
+      sender: {
+        default: "",
+        parseHTML: (el) => cleanSender(el.getAttribute("data-sender") ?? ""),
+        renderHTML: (attrs) => (attrs.sender ? { "data-sender": attrs.sender } : {}),
+      },
     };
   },
   parseHTML() {
@@ -223,7 +229,7 @@ export function blocksToContent(blocks: Block[], template: Template): JSONConten
     content: list.map((b) =>
       b.type === "image"
         ? { type: "image", attrs: { src: b.src ?? "", alt: b.runs.map((r) => r.text).join("") } }
-        : { type: "element", attrs: { type: b.type, indent: isListType(b.type) ? Math.min(b.indent ?? 0, MAX_INDENT) : 0, sim: b.sim ?? -1 }, content: runsToInline(b.runs, numbers) },
+        : { type: "element", attrs: { type: b.type, indent: isListType(b.type) ? Math.min(b.indent ?? 0, MAX_INDENT) : 0, sim: b.sim ?? -1, sender: b.sender ?? "" }, content: runsToInline(b.runs, numbers) },
     ),
   };
 }
@@ -260,7 +266,7 @@ export function docToBlocks(doc: PMNode): Block[] {
     });
     const indent = isListType(node.attrs.type) ? (node.attrs.indent as number) : 0;
     const sim = (node.attrs.sim as number) ?? -1;
-    blocks.push({ type: node.attrs.type as ElementType, runs, ...(sim >= 0 ? { sim } : {}), ...(indent ? { indent } : {}) });
+    blocks.push({ type: node.attrs.type as ElementType, runs, ...(sim >= 0 ? { sim } : {}), ...(indent ? { indent } : {}), ...(isBubble(node.attrs.type) && node.attrs.sender ? { sender: node.attrs.sender as string } : {}) });
   });
   return blocks;
 }
@@ -362,6 +368,57 @@ function startTogether(view: EditorView, notify?: (message: string) => void): bo
   return joinCue(view, pos, notify, true);
 }
 
+// ----------------------------------------------------- text-message senders
+
+/** Who last wrote on this side of the exchange that the line at `index` belongs to. */
+function lastSender(doc: PMNode, index: number, type: ElementType): string {
+  for (let i = index - 1; i >= 0 && isBubble(doc.child(i).attrs.type); i--) if (doc.child(i).attrs.type === type) return doc.child(i).attrs.sender as string;
+  return "";
+}
+
+/** The field beside a text message that holds its sender's name. */
+function senderField(view: EditorView, getPos: () => number | undefined, sender: string): HTMLElement {
+  const row = document.createElement("div");
+  row.contentEditable = "false";
+  const input = document.createElement("input");
+  input.value = sender;
+  input.placeholder = "Name";
+  input.title = "Who sent this message (Shift+Tab)";
+  input.setAttribute("aria-label", "Who sent this message");
+  input.spellcheck = false;
+  const names = document.createElement("datalist");
+  names.id = `mw-senders-${newId()}`;
+  input.setAttribute("list", names.id);
+  const save = () => {
+    const pos = getPos();
+    const node = pos === undefined ? null : view.state.doc.nodeAt(pos);
+    const name = cleanSender(input.value);
+    if (pos === undefined || !node || !isBubble(node.attrs.type)) return;
+    input.value = name;
+    if (name !== node.attrs.sender) view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, sender: name }));
+  };
+  input.addEventListener("focus", () => {
+    const used = new Set<string>();
+    view.state.doc.forEach((n) => void (isBubble(n.attrs.type) && n.attrs.sender && used.add(n.attrs.sender as string)));
+    names.replaceChildren(...[...used].map((n) => Object.assign(document.createElement("option"), { value: n })));
+    input.select();
+  });
+  input.addEventListener("change", save);
+  input.addEventListener("keydown", (e) => {
+    if (e.isComposing || !["Enter", "Tab", "Escape"].includes(e.key)) return;
+    e.preventDefault();
+    if (e.key === "Escape") input.value = sender;
+    save();
+    // Back to the message itself.
+    const pos = getPos();
+    const node = pos === undefined ? null : view.state.doc.nodeAt(pos);
+    if (pos !== undefined && node) view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos + 1 + node.content.size)));
+    view.focus();
+  });
+  row.append(input, names);
+  return row;
+}
+
 // ------------------------------------------------------------- commands
 
 /** Change the type of the line holding the cursor, as part of `tr`. */
@@ -371,7 +428,9 @@ function retype(tr: Transaction, type: ElementType): Transaction {
   if (node.type.name !== "element") return tr;
   const pos = $from.before();
   const keepsColumn = type === "character" || isSpeechType(type);
-  tr.setNodeMarkup(pos, undefined, { ...node.attrs, type, indent: isListType(type) ? node.attrs.indent : 0, sim: keepsColumn ? node.attrs.sim : -1 });
+  // A message not yet written is from whoever last wrote on that side.
+  const sender = !isBubble(type) ? "" : node.content.size ? node.attrs.sender : lastSender(tr.doc, $from.index(0), type);
+  tr.setNodeMarkup(pos, undefined, { ...node.attrs, type, indent: isListType(type) ? node.attrs.indent : 0, sim: keepsColumn ? node.attrs.sim : -1, sender });
   const text = node.textContent;
   if (type === "parenthetical" && text === "") {
     // Final Draft habit: a new parenthetical opens with the cursor inside "()".
@@ -858,7 +917,7 @@ function handleEnter(view: EditorView, template: Template): boolean {
 
   if (offset === 0 && size > 0) {
     // Cursor at the start: open an empty line of the same type above.
-    tr = tr.insert(blockStart, state.schema.nodes.element.create({ type, indent, sim }));
+    tr = tr.insert(blockStart, state.schema.nodes.element.create({ type, indent, sim, sender: node.attrs.sender }));
     view.dispatch(tr.scrollIntoView());
     return true;
   }
@@ -874,7 +933,7 @@ function handleEnter(view: EditorView, template: Template): boolean {
     if (cueFollows(topLines(tr.doc), $at.index(0))) holdCue = true;
     else nextType = "dialogue";
   }
-  tr = tr.split(at, 1, [{ type: state.schema.nodes.element, attrs: { type: nextType, indent: isListType(nextType) ? indent : 0, sim } }]);
+  tr = tr.split(at, 1, [{ type: state.schema.nodes.element, attrs: { type: nextType, indent: isListType(nextType) ? indent : 0, sim, sender: isBubble(nextType) ? node.attrs.sender : "" } }]);
   if (holdCue) tr = tr.setMeta(heldCueKey, at + 1);
   // The new line's content starts two positions after the split point.
   tr = tr.setSelection(TextSelection.create(tr.doc, at + 2));
@@ -954,6 +1013,12 @@ export const ScriptKeys = Extension.create<ScriptKeysOptions>({
       "Shift-Tab": () => {
         const tmpl = t();
         const { state, view } = this.editor;
+        if (isBubble(state.selection.$from.parent.attrs.type)) {
+          // To the sender's name, beside the message.
+          const line = view.nodeDOM(state.selection.$from.before()) as HTMLElement | null;
+          line?.previousElementSibling?.querySelector("input")?.focus();
+          return true;
+        }
         if (tmpl.tabText) {
           // Take back the column break just before the cursor.
           const { $from, empty } = state.selection;
@@ -1076,6 +1141,17 @@ export const ScriptKeys = Extension.create<ScriptKeysOptions>({
             );
             listNumbers(lines).forEach((n, i) => {
               if (n) decos.push(Decoration.node(lines[i].pos, lines[i].pos + lines[i].size, { "data-num": `${n}.` }));
+            });
+            // Text messages: the sender's name beside each bubble. Without one, the field shows only on the current line.
+            state.doc.forEach((node, pos, i) => {
+              if (!isBubble(node.attrs.type)) return;
+              const sender = node.attrs.sender as string;
+              const again = i > 0 && state.doc.child(i - 1).attrs.type === node.attrs.type;
+              const cls = `mw-sender ${node.attrs.type === "text_left" ? "left" : "right"}${sender ? " named" : ""}${again ? " again" : ""}`;
+              decos.push(
+                Decoration.widget(pos, (view, getPos) => Object.assign(senderField(view, getPos, sender), { className: cls }), { side: -1, key: `${cls}:${sender}`, stopEvent: () => true, ignoreSelection: true }),
+              );
+              if ($from.depth && $from.before(1) === pos) decos.push(Decoration.node(pos, pos + node.nodeSize, { class: "is-here" }));
             });
             // Scripts: simultaneous speakers share a line, split across a grid.
             if (tmpl.mode === "script") {

@@ -364,6 +364,19 @@ describe("text-message bubbles", () => {
     expect(types(notes.blocks)).toEqual(["text_right:Hi\nthere", "callout:A callout"]);
     expect(serializeNotes(notes)).toBe("> [!text-right] Hi\n> there\n\n> [!note] A callout\n");
   });
+  it("keeps the sender's name of a group chat", () => {
+    const md = "> [!text-left|Sam O'Neil] Who's in?\n\n> [!text-left|Zoë] Me\n\n> [!text-right] Same\n";
+    for (const mode of ["prose", "notes"] as const) {
+      const doc = parseDoc(md, mode);
+      expect(doc.blocks.map((b) => b.sender)).toEqual(["Sam O'Neil", "Zoë", undefined]);
+      expect(types(doc.blocks)[0]).toBe("text_left:Who's in?");
+      expect(serializeDoc(doc, mode)).toBe(md);
+    }
+  });
+  it("stores a name with brackets or bars in a form it can read back", () => {
+    const md = serializeDoc({ blocks: [{ type: "text_left", sender: "Mum [home] | x", runs: [{ text: "Hi" }] }], frontMatter: null }, "prose");
+    expect(parseDoc(md, "prose").blocks).toEqual([{ type: "text_left", sender: "Mum home x", runs: [{ text: "Hi" }] }]);
+  });
 });
 
 describe("blank lines", () => {
