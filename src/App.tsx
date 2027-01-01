@@ -95,7 +95,7 @@ export function App() {
       return null;
     });
 
-  const openProject = async (root: string) => {
+  const openProject = async (root: string): Promise<ProjectStore | undefined> => {
     setError(null);
     try {
       // Asked before the open project is closed, so a "no" leaves it as it is.
@@ -111,10 +111,23 @@ export function App() {
       setStore(s);
       // A project remembers the theme it was last written in.
       if (s.data.theme) setSettings({ theme: s.data.theme });
+      return s;
     } catch (e) {
       setStore(null);
       setError((e as Error).message);
     }
+  };
+
+  /** After "Save as": go on in the copy, with a way back. */
+  const openCopy = async (original: ProjectStore, root: string, left: number) => {
+    const { root: from, data } = original;
+    const copy = await openProject(root);
+    if (!copy) return;
+    const missing = left ? ` ${left === 1 ? "One linked file" : `${left} linked files`} from outside the project could not be copied.` : "";
+    copy.toast(`You are now in the copy, “${copy.data.title}”. “${data.title}” is as you left it.${missing}`, left ? "warn" : "info", {
+      label: `Go back to “${data.title}”`,
+      run: () => void openProject(from),
+    });
   };
 
   const docsDir = async () => (store ? store.root : (await appPaths()).documents);
@@ -211,6 +224,7 @@ export function App() {
           }}
           onOpenFolder={() => void chosen(pickFolder("project", "Open a project folder", store.root.replace(/\/[^/]*$/, ""))).then((r) => { if (r) void openProject(r); })}
           onOpenProject={(r) => void openProject(r)}
+          onSavedAs={(r, left) => void openCopy(store, r, left)}
           onImport={() => void importFile()}
           onImportTemplate={() => void importTemplate()}
           onNewWindow={() => void openWindow().catch((e) => store.toast(`Could not open a window: ${(e as Error).message}`, "error"))}

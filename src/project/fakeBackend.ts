@@ -106,6 +106,17 @@ export const fsApi = {
     movePath(path, dest);
     return dest;
   },
+  copyProject: async (from: string, to: string, project: string) => {
+    if (await fsApi.taken(to)) throw new BackendError(`There is already a “${to.split("/").pop()}” here. Choose another name.`);
+    for (const p of under(from)) {
+      const rel = p.slice(from.length);
+      if (/^\/(\.trash|exports)(\/|$)/.test(rel)) continue;
+      if (files.has(p)) files.set(to + rel, files.get(p)!);
+      else ensureDir(to + rel);
+    }
+    files.set(`${to}/project.json`, project);
+    return 0;
+  },
   createProject: async (root: string, folders: string[], list: { path: string; content: string }[]) => {
     for (const d of folders) ensureDir(`${root}/${d}`);
     for (const f of list) {

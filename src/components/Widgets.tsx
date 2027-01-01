@@ -51,6 +51,8 @@ interface FileMenuProps {
   onImportTemplate: () => void;
   onOpenFolder: () => void;
   onOpen: (root: string) => void;
+  /** Copy the whole project under a new name. */
+  onSaveAs: () => void;
   onClose: () => void;
   onSettings: () => void;
   spellcheck: boolean;
@@ -100,6 +102,12 @@ export function FileMenu(p: FileMenuProps) {
             <span>New window</span>
             <small>Work on another project side by side</small>
           </button>
+          {!p.single && (
+            <button className="menu-item" onClick={run(p.onSaveAs)} data-testid="file-save-as">
+              <span>Save as…</span>
+              <kbd>{MOD_KEY === "⌘" ? "⇧⌘" : "Ctrl+Shift+"}S</kbd>
+            </button>
+          )}
           <div className="menu-sep" />
           <div className="menu-label">Recent projects</div>
           {recent.filter((r) => r.root !== p.currentRoot).length === 0 && <div className="menu-empty">No other recent projects</div>}

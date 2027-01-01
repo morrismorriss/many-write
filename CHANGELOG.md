@@ -6,6 +6,8 @@ What's new in Many Write, newest version first.
 
 ### Added
 
+- **Save as…** in the File menu (Ctrl+Shift+S, or ⇧⌘S on a Mac) copies the whole project under a new name and opens the copy. The original stays as it was, and a button in the message takes you back to it.
+- Right-click a scene or chapter in the binder and choose **Save a copy…** to put a copy right below it.
 - Type `/symbol`, `/greek` or `/accent` to pick a Greek letter, an accented letter or a sign such as —, €, ° or © by name. It works in every format, and in titles and names too (so does `/emoji`). Arrow keys move around the picker.
 - Click a scene break to choose how it looks: asterisks, stars, a line, hearts or your own picture. Articles, essays and documents have the same choices as books. The choice applies to the whole project.
 - **New from template…** asks for a project name before anything is made. It starts with the template's name, and says so if a name can't be used or is already taken.

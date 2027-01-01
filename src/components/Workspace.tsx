@@ -12,6 +12,7 @@ import { clearPrintPages } from "../lib/print";
 import { exportProject, printProject, ProjectSettingsDialog, ThemeMenu } from "./Menus";
 import { exportTableRead } from "./TableRead";
 import { openProductionReport } from "./ProductionReport";
+import { SaveAsDialog } from "./SaveAsDialog";
 import { FileMenu, FindBar, GoalsWidget, Pomodoro, ProductionMenu, type FindScope } from "./Widgets";
 import { ChevronLeft, ChevronRight, FileIcon, FolderIcon, RedoIcon, Search, UndoIcon, Warning } from "./icons";
 import type { AppSettings, Theme } from "../themes/themes";
@@ -34,6 +35,8 @@ interface Props {
   onNewProject: () => void;
   onOpenFolder: () => void;
   onOpenProject: (root: string) => void;
+  /** The project was copied to `root`: go on there. `left`: linked files that could not come along. */
+  onSavedAs: (root: string, left: number) => void;
   onImport: () => void;
   onImportTemplate: () => void;
   onNewWindow: () => void;
@@ -46,6 +49,7 @@ export function Workspace(p: Props) {
   useStore(store);
   const [cursor, setCursor] = useState<{ docId: string; index: number } | null>(null);
   const [focusReq, setFocusReq] = useState<{ docId: string; index: number; n: number; from?: number; to?: number } | null>(null);
+  const [savingAs, setSavingAs] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [find, setFind] = useState<FindScope | null>(null);
   const [highlight, setHighlight] = useState<SearchHighlight | null>(null);
@@ -60,7 +64,7 @@ export function Workspace(p: Props) {
 
   useEffect(() => clearPrintPages, []);
 
-  // Keyboard: Mod-\ binder, Mod-Shift-\ preview, Mod-F find, Mod-Shift-F find in the whole script, Mod-P print.
+  // Keyboard: Mod-\ binder, Mod-Shift-\ preview, Mod-F find, Mod-Shift-F find in the whole script, Mod-P print, Mod-Shift-S save as.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
@@ -71,7 +75,8 @@ export function Workspace(p: Props) {
       }
       if (mod && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        void store.flushAll();
+        if (!e.shiftKey) void store.flushAll();
+        else if (!store.single && !document.querySelector("[role=dialog], [role=alertdialog]")) setSavingAs(true);
       }
       if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p") {
         e.preventDefault(); // the built-in one prints the app, not the pages
@@ -194,6 +199,7 @@ export function Workspace(p: Props) {
               onProductionReport={store.template.mode === "script" ? () => void openProductionReport(store, jump) : undefined}
               onOpenFolder={p.onOpenFolder}
               onOpen={p.onOpenProject}
+              onSaveAs={() => setSavingAs(true)}
               onClose={() => void p.onClose()}
               onSettings={() => setShowSettings(true)}
               spellcheck={settings.spellcheck}
@@ -325,9 +331,24 @@ export function Workspace(p: Props) {
         {store.toasts.map((t) => (
           <div key={t.id} className={`toast ${t.kind}`} onClick={() => store.dismissToast(t.id)}>
             {t.text}
+            {t.action && (
+              <button className="toast-action" onClick={t.action.run} data-testid="toast-action">
+                {t.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>
+      {savingAs && (
+        <SaveAsDialog
+          store={store}
+          onCancel={() => setSavingAs(false)}
+          onDone={(root, left) => {
+            setSavingAs(false);
+            p.onSavedAs(root, left);
+          }}
+        />
+      )}
       {showSettings && <ProjectSettingsDialog store={store} onClose={() => setShowSettings(false)} />}
     </div>
   );

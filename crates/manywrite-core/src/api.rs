@@ -180,6 +180,13 @@ impl Core {
                 fs::create_project(&root, &directories, &files)?;
                 Ok(Value::Null)
             }
+            "fs.copyProject" => {
+                let from = self.readable(args, "from")?;
+                let to = self.writable(args, "to")?;
+                let project: String = arg(args, "project")?;
+                let left = fs::copy_project(&from, &to, &project, &|p| self.access.read(p).is_ok())?;
+                Ok(json!(left))
+            }
             "fs.rename" => {
                 let (from, to) = (path_arg(args, "from")?, path_arg(args, "to")?);
                 self.access.take(&from)?;
