@@ -3,7 +3,7 @@ import { ProjectStore } from "./project/store";
 import { Welcome } from "./components/Welcome";
 import { Workspace } from "./components/Workspace";
 import { ThemeBuilder } from "./components/ThemeBuilder";
-import { appPaths, isTauri, openWindow, pickFile, pickFolder } from "./lib/backend";
+import { appPaths, isTauri, openWindow, permit, pickDone, pickFile, pickFolder } from "./lib/backend";
 import { loadEmojiFont } from "./lib/emojiFont";
 import { ImportDialog } from "./components/ImportDialog";
 import { ImportTemplateDialog } from "./components/ImportTemplateDialog";
@@ -87,8 +87,24 @@ export function App() {
     return true;
   };
 
+  /** Say what went wrong, where the writer is looking: over the open project, or on the start screen. */
+  const report = (e: unknown) => (store ? store.toast((e as Error).message, "error") : setError((e as Error).message));
+  /** A dialog's choice, or null if it was cancelled or could not be used. */
+  const chosen = (choice: Promise<string | null>) =>
+    choice.catch((e) => {
+      report(e);
+      return null;
+    });
+
   const openProject = async (root: string) => {
     setError(null);
+    try {
+      // Asked before the open project is closed, so a "no" leaves it as it is.
+      await permit("open", root);
+    } catch (e) {
+      report(e);
+      return;
+    }
     if (!(await leaveCurrent())) return;
     try {
       // A single markdown/text/Fountain file opens on its own; anything else is a project folder.
@@ -104,15 +120,15 @@ export function App() {
 
   const docsDir = async () => (store ? store.root : (await appPaths()).documents);
   const openDocument = async () => {
-    const p = await pickFile("Open a document", ["md", "markdown", "txt", "fountain"], await docsDir());
+    const p = await chosen(pickFile("document", "Open a document", ["md", "markdown", "txt", "fountain"], await docsDir()));
     if (p) void openProject(p);
   };
   const importFile = async () => {
-    const p = await pickFile("Import a document", ["docx", "fdx", "fountain", "pdf", "rtf", "md", "txt"], await docsDir());
+    const p = await chosen(pickFile("import", "Import a document", ["docx", "fdx", "fountain", "pdf", "rtf", "md", "txt"], await docsDir()));
     if (p) setImporting(p);
   };
   const importTemplate = async () => {
-    const p = await pickFile("Import a writing template", ["zip"], await docsDir());
+    const p = await chosen(pickFile("import", "Import a writing template", ["zip"], await docsDir()));
     if (p) setTemplatePath(p);
   };
 
@@ -193,7 +209,7 @@ export function App() {
             setStartNew(true);
             void closeProject();
           }}
-          onOpenFolder={() => void pickFolder("Open a project folder", store.root.replace(/\/[^/]*$/, "")).then((r) => { if (r) void openProject(r); })}
+          onOpenFolder={() => void chosen(pickFolder("project", "Open a project folder", store.root.replace(/\/[^/]*$/, ""))).then((r) => { if (r) void openProject(r); })}
           onOpenProject={(r) => void openProject(r)}
           onImport={() => void importFile()}
           onImportTemplate={() => void importTemplate()}
@@ -214,9 +230,13 @@ export function App() {
         <ImportDialog
           path={importing}
           projectsFolder={settings.projectsFolder}
-          onCancel={() => setImporting(null)}
+          onCancel={() => {
+            setImporting(null);
+            void pickDone();
+          }}
           onDone={(root) => {
             setImporting(null);
+            void pickDone();
             void openProject(root);
           }}
         />
@@ -225,9 +245,13 @@ export function App() {
         <ImportTemplateDialog
           path={templatePath}
           projectsFolder={settings.projectsFolder}
-          onCancel={() => setTemplatePath(null)}
+          onCancel={() => {
+            setTemplatePath(null);
+            void pickDone();
+          }}
           onDone={(root) => {
             setTemplatePath(null);
+            void pickDone();
             void openProject(root);
           }}
         />

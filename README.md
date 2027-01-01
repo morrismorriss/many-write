@@ -236,7 +236,7 @@ npm run lint && cargo clippy --workspace --all-targets -- -D warnings
 node e2e/smoke.mjs && node e2e/templates.mjs && node e2e/features.mjs && node e2e/imports.mjs && node e2e/undo.mjs
 ```
 
-That runs the end-to-end checks against `npm run dev` (it needs Playwright).
+That runs the end-to-end checks against `npm run dev` (it needs Playwright). Start it with `MW_APPROVED=/tmp/mw-e2e npm run dev`, and run the checks with `MW_E2E_DIR=/tmp/mw-e2e`: the dev server only uses folders approved when it starts.
 
 ```bash
 npm run tauri build
@@ -260,10 +260,11 @@ This builds installers for the current platform. CI builds macOS, Windows and Li
 ## Privacy and security
 
 - **No internet, ever.** The desktop app contains no networking code: no updater, telemetry, analytics or font downloads. Its window may only talk to its own core (`connect-src ipc:` in the content security policy), Typst cannot fetch packages, and every font is bundled. Your writing never leaves your computer.
+- **Only files you chose.** The app can read and save your projects folder, the projects and documents you opened, and its own settings. A file you import can only be read, and a place you export to can only be written, for that one action. Anything else is refused in the Rust core (`crates/manywrite-core/src/access.rs`), after `..` and symbolic links are resolved. System dialogs are opened by the Rust side, and a folder you typed is allowed only after a system message asks you, so the window's own code cannot approve a path. The list is in `approved.json` in the settings folder; delete it and the projects in your Recent list are approved afresh at the next launch.
 - **Text is never code.** Everything you type (or import) reaches the typesetter only inside string literals, so it cannot run as Typst code; this is fuzzed with hostile input. The UI never inserts HTML; the preview is shown as an image.
 - **Imported files are untrusted.** Word/zip, PDF and RTF readers are bounds-checked, refuse decompression bombs (64 MB per entry), cannot be steered outside the project being imported, and a damaged file produces an error rather than a crash (`crates/manywrite-core/tests/security.rs`).
 - **Saves are safe.** Atomic writes, conflict detection, and nothing is deleted: removed items and replaced versions go to the project's `.trash/` or `archive/`.
-- **The browser dev server** (`npm run dev`, never shipped) only answers the Many Write page on `localhost`; requests from other websites and DNS-rebinding attempts are refused. To view it through a forwarding proxy (a hosted preview), start Vite with `MW_PREVIEW=1`; the app's request header is still required. **`MW_PREVIEW=1` turns off the Host and Origin checks, so the file API is then reachable by anything that can reach the port: use it only on a throwaway machine with a project you can lose, never on your own writing.**
+- **The browser dev server** (`npm run dev`, never shipped) follows the same rules. It has no system dialogs, so it uses only the folders named in `MW_APPROVED` when it starts (and `Documents/Many Write`): `MW_APPROVED=~/test-plays npm run dev`. It only answers the Many Write page on `localhost`; requests from other websites and DNS-rebinding attempts are refused. To view it through a forwarding proxy (a hosted preview), start Vite with `MW_PREVIEW=1`; the app's request header is still required. **`MW_PREVIEW=1` turns off the Host and Origin checks, so the file API is then reachable by anything that can reach the port: use it only on a throwaway machine with a project you can lose, never on your own writing.**
 - **Build-only dependencies.** `npm audit` reports advisories in the Vite/Vitest toolchain (currently a ReDoS in `picomatch`, `GHSA-fc5q-39xc-vjpf`). These packages run only on a developer's machine while building or testing; none of them is shipped in the desktop app or the Rust core, and none parses untrusted input at runtime. No patched release existed when this was written; `.github/dependabot.yml` keeps the toolchain current so the fix is picked up automatically when it ships.
 
 ## Licence

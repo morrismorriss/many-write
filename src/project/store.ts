@@ -3,7 +3,7 @@
 // interleave with a rename or a reload.
 
 import { isTitlePageName, TITLE_PAGE, titlePageStarter } from "../formats/titlepage";
-import { appPaths, BackendError, call, configApi, fsApi, join, normalize } from "../lib/backend";
+import { appPaths, BackendError, call, configApi, fsApi, join, normalize, permit } from "../lib/backend";
 import { blockText, extractGuides, parseDoc, restoreGuides, serializeDoc, adaptScriptTypes, type Block, type Note, type Run } from "../formats/markdown";
 import {
   getTemplate,
@@ -195,6 +195,7 @@ export async function createProject(
 ): Promise<string> {
   const template = TEMPLATES[templateId];
   const root = join(location, projectFolderName(title, "Untitled"));
+  await permit("create", root);
   if (await fsApi.exists(join(root, PROJECT_FILE))) throw new Error(`There is already a project in ${root}.`);
   const data = emptyProject(title, templateId, author, template.titlePageDefault);
   if (templateId === "essay") {

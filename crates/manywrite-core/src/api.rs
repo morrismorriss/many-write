@@ -2,11 +2,12 @@
 //! dev server, so both run exactly the same code.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::access::{before_move, Access};
 use crate::engine::{ElementSpan, Engine, PageSpan};
 use crate::{export, fs, import, zotero};
 
@@ -14,6 +15,11 @@ pub struct Core {
     preview: Mutex<Engine>,
     export: Mutex<Engine>,
     config_dir: PathBuf,
+    access: Arc<Access>,
+}
+
+fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| format!("Could not read {}: {e}", path.display()))
 }
 
 fn arg<T: for<'de> Deserialize<'de>>(args: &Value, key: &str) -> Result<T, String> {
@@ -32,11 +38,40 @@ fn path_arg(args: &Value, key: &str) -> Result<PathBuf, String> {
 impl Core {
     pub fn new(config_dir: PathBuf) -> Self {
         let _ = std::fs::create_dir_all(config_dir.join("themes"));
+        let access = Arc::new(Access::new(&config_dir));
         Self {
-            preview: Mutex::new(Engine::new()),
-            export: Mutex::new(Engine::new()),
+            preview: Mutex::new(Engine::with_access(access.clone())),
+            export: Mutex::new(Engine::with_access(access.clone())),
             config_dir,
+            access,
         }
+    }
+
+    /// What the writer has approved. For the host only: [`Core::call`] can check it but never add to it.
+    pub fn access(&self) -> &Access {
+        &self.access
+    }
+
+    /// A path argument the writer has approved for reading.
+    fn readable(&self, args: &Value, key: &str) -> Result<PathBuf, String> {
+        let path = path_arg(args, key)?;
+        self.access.read(&path)?;
+        Ok(path)
+    }
+
+    /// A path argument the writer has approved for changing.
+    fn writable(&self, args: &Value, key: &str) -> Result<PathBuf, String> {
+        let path = path_arg(args, key)?;
+        self.access.write(&path)?;
+        Ok(path)
+    }
+
+    /// Write an export to the place picked for it.
+    fn write_export(&self, path: &Path, bytes: &[u8]) -> Result<(), String> {
+        self.access.export(path)?;
+        fs::write(path, bytes, None, true)?;
+        self.access.used(path);
+        Ok(())
     }
 
     pub fn config_dir(&self) -> &Path {
@@ -71,15 +106,16 @@ impl Core {
                     "sep": std::path::MAIN_SEPARATOR.to_string(),
                 }))
             }
-            "fs.read" => Ok(serde_json::to_value(fs::read(&path_arg(args, "path")?)?).unwrap()),
+            "fs.read" => Ok(serde_json::to_value(fs::read(&self.readable(args, "path")?)?).unwrap()),
             "fs.hashes" => {
                 let paths: Vec<String> = arg(args, "paths")?;
                 let hashes: Vec<Option<String>> =
-                    paths.iter().map(|p| fs::hash_of(Path::new(p))).collect();
+                    paths.iter().map(Path::new).map(|p| self.access.read(p).ok().and_then(|_| fs::hash_of(p))).collect();
                 Ok(json!(hashes))
             }
             "fs.write" => {
                 let path = path_arg(args, "path")?;
+                self.access.export(&path)?; // also how scripts and tables are exported
                 let content: String = arg(args, "content")?;
                 let expected: Option<String> = arg(args, "expectedHash")?;
                 let force: Option<bool> = arg(args, "force")?;
@@ -89,14 +125,14 @@ impl Core {
                     expected.as_deref(),
                     force.unwrap_or(false),
                 )?;
+                self.access.used(&path);
                 Ok(json!({ "hash": hash }))
             }
             "fs.copy" => {
-                let from = path_arg(args, "from")?;
-                let to = path_arg(args, "to")?;
-                let bytes = std::fs::read(&from)
-                    .map_err(|e| format!("Could not read {}: {e}", from.display()))?;
-                fs::write(&to, &bytes, None, true)?;
+                let from = self.readable(args, "from")?;
+                let to = self.writable(args, "to")?;
+                fs::write(&to, &read_bytes(&from)?, None, true)?;
+                self.access.used(&from);
                 self.preview
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -106,7 +142,7 @@ impl Core {
             "fs.writeBase64" => {
                 let data: String = arg(args, "data")?;
                 let bytes = base64_decode(&data).ok_or("Invalid file data")?;
-                fs::write(&path_arg(args, "path")?, &bytes, None, true)?;
+                fs::write(&self.writable(args, "path")?, &bytes, None, true)?;
                 self.preview
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -114,45 +150,66 @@ impl Core {
                 Ok(Value::Null)
             }
             "fs.readBase64" => {
-                let path = path_arg(args, "path")?;
-                let bytes = std::fs::read(&path)
-                    .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+                let path = self.readable(args, "path")?;
+                let bytes = read_bytes(&path)?;
+                self.access.used(&path);
                 Ok(json!(base64_encode(&bytes)))
             }
-            "fs.exists" => Ok(json!(path_arg(args, "path")?.exists())),
-            "fs.walk" => Ok(serde_json::to_value(fs::walk(&path_arg(args, "path")?)?).unwrap()),
-            "fs.mkdir" => fs::mkdir(&path_arg(args, "path")?).map(|_| Value::Null),
+            "fs.exists" => {
+                let path = path_arg(args, "path")?;
+                self.access.look(&path)?;
+                Ok(json!(path.exists()))
+            }
+            "fs.walk" => {
+                let root = self.readable(args, "path")?;
+                let mut entries = fs::walk(&root)?;
+                // Links that lead out of what the writer approved are left out.
+                entries.retain(|e| !e.is_link || self.access.read(&root.join(&e.path)).is_ok());
+                Ok(serde_json::to_value(entries).unwrap())
+            }
+            "fs.mkdir" => fs::mkdir(&self.writable(args, "path")?).map(|_| Value::Null),
             "template.createProject" => {
-                let root = path_arg(args, "root")?;
+                let root = self.writable(args, "root")?;
                 let directories: Vec<String> = arg(args, "directories")?;
                 let files: Vec<fs::ProjectFileInput> = arg(args, "files")?;
                 fs::create_project(&root, &directories, &files)?;
                 Ok(Value::Null)
             }
             "fs.rename" => {
-                fs::rename(&path_arg(args, "from")?, &path_arg(args, "to")?).map(|_| Value::Null)
+                let (from, to) = (path_arg(args, "from")?, path_arg(args, "to")?);
+                self.access.take(&from)?;
+                self.access.put(&to)?;
+                fs::rename(&from, &to).map(|_| Value::Null)
             }
-            "fs.move" => Ok(json!(fs::move_path(
-                &path_arg(args, "from")?,
-                &path_arg(args, "to")?
-            )?)),
+            "fs.move" => {
+                let (from, to) = (path_arg(args, "from")?, path_arg(args, "to")?);
+                self.access.take(&from)?;
+                self.access.put(&to)?;
+                let was = before_move(&from)?;
+                let moved = fs::move_path(&from, &to);
+                // Even after a move that stopped partway, for whatever did move.
+                self.access.moved(&was, &to)?;
+                Ok(json!(moved?))
+            }
             "fs.trash" => {
-                let dest = fs::trash(&path_arg(args, "path")?, &path_arg(args, "root")?)?;
-                Ok(json!(dest))
+                let (path, root) = (path_arg(args, "path")?, path_arg(args, "root")?);
+                self.access.take(&path)?;
+                self.access.write(&root.join(".trash"))?;
+                Ok(json!(fs::trash(&path, &root)?))
             }
             "config.read" => {
                 let name: String = arg(args, "name")?;
-                Ok(serde_json::to_value(fs::read(&self.config_path(&name)?)?).unwrap())
+                Ok(serde_json::to_value(fs::read(&self.access.config_path(&name)?)?).unwrap())
             }
             "config.write" => {
                 let name: String = arg(args, "name")?;
                 let content: String = arg(args, "content")?;
-                fs::write(&self.config_path(&name)?, content.as_bytes(), None, true)?;
+                fs::write(&self.access.config_path(&name)?, content.as_bytes(), None, true)?;
                 Ok(Value::Null)
             }
             "config.list" => {
                 let dir: String = arg(args, "dir")?;
-                let entries = fs::walk(&self.config_path(&dir)?)?;
+                let entries = fs::walk(&self.access.config_path(&dir)?)?;
                 Ok(json!(entries
                     .into_iter()
                     .filter(|e| !e.is_dir)
@@ -161,7 +218,7 @@ impl Core {
             }
             "config.delete" => {
                 let name: String = arg(args, "name")?;
-                std::fs::remove_file(self.config_path(&name)?).map_err(|e| e.to_string())?;
+                std::fs::remove_file(self.access.config_path(&name)?).map_err(|e| e.to_string())?;
                 Ok(Value::Null)
             }
             "typst.compile" => {
@@ -215,33 +272,28 @@ impl Core {
                     .page_text(index)))
             }
             "import.docx" => {
-                let path = path_arg(args, "path")?;
-                let bytes = std::fs::read(&path)
-                    .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+                let path = self.readable(args, "path")?;
+                let bytes = read_bytes(&path)?;
                 Ok(serde_json::to_value(import::docx(&bytes)?).unwrap())
             }
             "import.pdf" => {
-                let path = path_arg(args, "path")?;
-                let bytes = std::fs::read(&path)
-                    .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+                let path = self.readable(args, "path")?;
+                let bytes = read_bytes(&path)?;
                 Ok(serde_json::to_value(import::pdf(bytes)?).unwrap())
             }
             "import.pdfPages" => {
-                let path = path_arg(args, "path")?;
-                let bytes = std::fs::read(&path)
-                    .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+                let path = self.readable(args, "path")?;
+                let bytes = read_bytes(&path)?;
                 Ok(serde_json::to_value(import::pdf_pages(bytes)?).unwrap())
             }
             "import.rtf" => {
-                let path = path_arg(args, "path")?;
-                let bytes = std::fs::read(&path)
-                    .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+                let path = self.readable(args, "path")?;
+                let bytes = read_bytes(&path)?;
                 Ok(serde_json::to_value(import::rtf(&String::from_utf8_lossy(&bytes))).unwrap())
             }
             "import.template" => {
-                let path = path_arg(args, "path")?;
-                let bytes = std::fs::read(&path)
-                    .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+                let path = self.readable(args, "path")?;
+                let bytes = read_bytes(&path)?;
                 Ok(serde_json::to_value(import::template_zip(&bytes)?).unwrap())
             }
             "zotero.search" => {
@@ -269,7 +321,7 @@ impl Core {
                 // Optional: only these pages (counted from 1, as in the preview).
                 let pages: Option<Vec<PageSpan>> = arg(args, "pages")?;
                 let (bytes, exported) = engine.pdf_pages(pages.as_deref())?;
-                fs::write(&path, &bytes, None, true)?;
+                self.write_export(&path, &bytes)?;
                 let mut out = serde_json::to_value(report).unwrap();
                 out["exportedPages"] = json!(exported);
                 Ok(out)
@@ -277,25 +329,17 @@ impl Core {
             "export.docx" => {
                 let doc: export::ExportDoc = arg(args, "doc")?;
                 let bytes = export::docx(&doc)?;
-                fs::write(&path_arg(args, "path")?, &bytes, None, true)?;
+                self.write_export(&path_arg(args, "path")?, &bytes)?;
                 Ok(Value::Null)
             }
             "export.epub" => {
                 let doc: export::ExportDoc = arg(args, "doc")?;
                 let bytes = export::epub(&doc)?;
-                fs::write(&path_arg(args, "path")?, &bytes, None, true)?;
+                self.write_export(&path_arg(args, "path")?, &bytes)?;
                 Ok(Value::Null)
             }
             _ => Err(format!("Unknown command: {cmd}")),
         }
-    }
-
-    /// Resolve a name inside the config folder, refusing anything that escapes it.
-    fn config_path(&self, name: &str) -> Result<PathBuf, String> {
-        if name.split(['/', '\\']).any(|seg| seg == "..") || Path::new(name).is_absolute() {
-            return Err("Invalid config path".into());
-        }
-        Ok(self.config_dir.join(name))
     }
 }
 

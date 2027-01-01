@@ -105,6 +105,9 @@ export const fsApi = {
   createProject: async () => null,
 };
 
+/** Approvals are the Rust side's job, tested there. */
+export const permit = async () => {};
+
 export const configApi = {
   read: async () => ({ exists: false, content: "", hash: null }),
   write: async () => null,

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ProjectStore } from "../project/store";
 import { chapterOf, inMatterFolder, roleOf, type BinderNode, type Role } from "../project/model";
 import { useStore } from "../lib/useStore";
-import { pickFile } from "../lib/backend";
+import { pickDone, pickFile } from "../lib/backend";
 import { planImport } from "../project/importers";
 import { Popover } from "./Popover";
 import {
@@ -54,7 +54,7 @@ function DefaultIcon({ store, node }: { store: ProjectStore; node: BinderNode })
 
 /** Ask for a script file and put its scenes into a folder (one play of a collection). */
 async function importIntoFolder(store: ProjectStore, node: BinderNode) {
-  const path = await pickFile(`Import a script into “${node.title}”`, ["fdx", "fountain", "spmd", "docx", "pdf", "rtf", "txt", "md"], store.root.replace(/\/[^/]*$/, ""));
+  const path = await pickFile("import", `Import a script into “${node.title}”`, ["fdx", "fountain", "spmd", "docx", "pdf", "rtf", "txt", "md"], store.root.replace(/\/[^/]*$/, ""));
   if (!path) return;
   try {
     const plan = await planImport(path);
@@ -67,6 +67,8 @@ async function importIntoFolder(store: ProjectStore, node: BinderNode) {
     store.toast(`Imported ${n} scene${n === 1 ? "" : "s"} from “${path.split("/").pop()}” into “${store.node(node.id)?.title ?? node.title}”.`);
   } catch (e) {
     store.toast(`Could not import: ${(e as Error).message}`, "error");
+  } finally {
+    void pickDone();
   }
 }
 

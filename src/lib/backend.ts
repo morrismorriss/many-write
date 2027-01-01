@@ -10,15 +10,17 @@ export class BackendError extends Error {
   }
 }
 
-export async function call<T = unknown>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
-  if (isTauri) {
-    const { invoke } = await import("@tauri-apps/api/core");
-    try {
-      return await invoke<T>("mw_call", { cmd, args });
-    } catch (e) {
-      throw new BackendError(String(e));
-    }
+async function invokeHost<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw new BackendError(String(e));
   }
+}
+
+export async function call<T = unknown>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (isTauri) return invokeHost<T>("mw_call", { cmd, args });
   // The header proves the request comes from this page (the dev server refuses others).
   const res = await fetch(`/api/${cmd}`, { method: "POST", headers: { "X-Many-Write": "1" }, body: JSON.stringify(args) });
   const json = await res.json();
@@ -81,44 +83,46 @@ export function join(...parts: string[]): string {
   return normalize(parts.filter(Boolean).join("/").replace(/\/{2,}/g, "/"));
 }
 
-export async function pickFolder(title: string, defaultPath?: string): Promise<string | null> {
-  if (isTauri) {
-    const { open } = await import("@tauri-apps/plugin-dialog");
-    const r = await open({ directory: true, title, defaultPath });
-    return typeof r === "string" ? normalize(r) : null;
-  }
-  const r = window.prompt(`${title}\n(Type a folder path on this computer.)`, defaultPath ?? "");
-  return r ? normalize(r) : null;
-}
+// Many Write only uses files and folders the writer chose. The Rust side opens the
+// dialogs, remembers what was chosen and checks every path; this side can only ask.
 
-export async function pickSavePath(title: string, defaultPath: string, ext: string): Promise<string | null> {
+/** What a folder is picked for. Rust decides from this what is approved, and for how long. */
+export type FolderUse = "project" | "projectsFolder" | "saveIn" | "moveTo" | "exportFolder";
+
+async function pick(use: string, title: string, hint: string, defaultPath = "", extensions: string[] = []): Promise<string | null> {
   if (isTauri) {
-    const { save } = await import("@tauri-apps/plugin-dialog");
-    const r = await save({ title, defaultPath, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+    const r = await invokeHost<string | null>("mw_pick", { pick: use, title, defaultPath, extensions });
     return r ? normalize(r) : null;
   }
-  const r = window.prompt(`${title}\n(Type where to save the file.)`, defaultPath);
-  return r ? normalize(r) : null;
+  const typed = window.prompt(`${title}\n(${hint})`, defaultPath);
+  return typed ? normalize(await call<string>("host.pick", { pick: use, path: typed })) : null;
 }
 
-export async function revealInFolder(path: string): Promise<void> {
-  if (isTauri) {
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("reveal", { path });
-    } catch {
-      /* not critical */
-    }
-  }
+export const pickFolder = (use: FolderUse, title: string, defaultPath?: string) =>
+  pick(use, title, "Type a folder path on this computer.", defaultPath);
+
+export const pickSavePath = (title: string, defaultPath: string, ext: string) =>
+  pick("export", title, "Type where to save the file.", defaultPath, [ext]);
+
+/**
+ * Make sure a path that no dialog gave (typed, or from the recent list) may be
+ * used. If it is not approved yet, the system asks the writer.
+ */
+export async function permit(ask: "open" | "create" | "projectsFolder", path: string): Promise<void> {
+  const ok = isTauri ? await invokeHost<boolean>("mw_ask", { ask, path }) : await call<boolean>("host.ask", { ask, path });
+  if (!ok) throw new BackendError(`Many Write was not allowed to use ${path}. Try again and choose Allow, or pick another folder.`);
+}
+
+/** An import or a batch of exports is over: the files picked for it can no longer be used. */
+export async function pickDone(): Promise<void> {
+  await (isTauri ? invokeHost("mw_done", {}) : call("host.done")).catch(() => {});
 }
 
 /** Ask for an image file. Desktop: a native dialog (returns its path). Browser: a file input (returns its data). */
 export async function pickImage(): Promise<{ name: string; path?: string; data?: string } | null> {
   if (isTauri) {
-    const { open } = await import("@tauri-apps/plugin-dialog");
-    const r = await open({ title: "Add an image", filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg"] }] });
-    if (typeof r !== "string") return null;
-    return { name: r.split(/[\\/]/).pop() ?? "image.png", path: r };
+    const r = await pick("picture", "Add an image", "", "", ["png", "jpg", "jpeg", "gif", "webp", "svg"]);
+    return r ? { name: r.split("/").pop() ?? "image.png", path: r } : null;
   }
   return new Promise((resolve) => {
     const input = document.createElement("input");
@@ -154,16 +158,9 @@ export function imageUrl(absPath: string): Promise<string> {
   return p;
 }
 
-/** Ask for a file to open (with a type filter) or a folder. */
-export async function pickFile(title: string, extensions: string[], defaultPath?: string): Promise<string | null> {
-  if (isTauri) {
-    const { open } = await import("@tauri-apps/plugin-dialog");
-    const r = await open({ title, defaultPath, filters: [{ name: "Documents", extensions }] });
-    return typeof r === "string" ? normalize(r) : null;
-  }
-  const r = window.prompt(`${title}\n(Type the path of a file on this computer.)`, defaultPath ?? "");
-  return r ? normalize(r) : null;
-}
+/** Ask for a file: a document to open and edit, or a file to import (read only, until `pickDone`). */
+export const pickFile = (use: "document" | "import", title: string, extensions: string[], defaultPath?: string) =>
+  pick(use, title, "Type the path of a file on this computer.", defaultPath, extensions);
 
 /** Open a web address in the system's browser. Only http(s) addresses are opened. */
 export async function openUrl(url: string): Promise<void> {
