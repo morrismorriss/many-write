@@ -11,7 +11,7 @@ const until = async (check) => {
   return !!(await check());
 };
 /** Every file in a project but its project.json, with its contents. */
-const all = (root, skip = ["project.json"]) => Object.fromEntries(fs.readdirSync(root, { recursive: true }).filter((f) => !skip.includes(f) && fs.statSync(path.join(root, f)).isFile()).map((f) => [f.split(path.sep).join("/"), fs.readFileSync(path.join(root, f)).toString("base64")]));
+const all = (root, skip = ["project.json"]) => Object.fromEntries(fs.readdirSync(root, { recursive: true }).filter((f) => !skip.includes(f) && !f.endsWith(".mw-tmp") && fs.statSync(path.join(root, f)).isFile()).map((f) => [f.split(path.sep).join("/"), fs.readFileSync(path.join(root, f)).toString("base64")]));
 
 const scene = "manuscript/01-act-one/01-scene-1.md";
 const d = new Date();

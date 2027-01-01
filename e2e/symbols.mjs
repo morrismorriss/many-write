@@ -25,15 +25,26 @@ async function exportAs(format, file) {
   return unzip(file);
 }
 const until = async (check) => {
-  for (let i = 0; i < 40 && !check(); i++) await sleep(100);
-  return check();
+  // A file can be renamed between finding it and reading it: look again.
+  const now = () => {
+    try {
+      return check();
+    } catch (e) {
+      if (e.code !== "ENOENT") throw e;
+      return false;
+    }
+  };
+  for (let i = 0; i < 40 && !now(); i++) await sleep(100);
+  return now();
 };
 
 // ---- a stage play: dialogue, a character's name, the title
 let root = await create(page, "stage-play", "Symbols play");
 ok(await page.evaluate(() => [...document.fonts].filter((f) => f.family.includes("MW Symbols") && f.status === "loaded").length === 4), "the backup font is loaded into the editor");
+/** The first page in a folder. While a save is under way there is a temporary file (.mw-tmp) beside it. */
+const firstPage = (dir) => fs.readdirSync(path.join(root, dir)).find((f) => !f.endsWith(".mw-tmp"));
 /** The scene's file, whatever it is called by now. */
-const script = () => read(root, "manuscript/01-act-one", fs.readdirSync(path.join(root, "manuscript/01-act-one"))[0]);
+const script = () => read(root, "manuscript/01-act-one", firstPage("manuscript/01-act-one"));
 const line = () => page.getByTestId("type-pill").innerText();
 for (let i = 0; i < 6 && !/Character/.test(await line()); i++) await page.keyboard.press("Tab");
 ok(/Character/.test(await line()), "on a character line");
@@ -133,7 +144,7 @@ await type("Hot: 40");
 await pick("/symbol", "degree");
 await type("C ");
 await pick("/greek", "lambda");
-const zine = fs.readdirSync(path.join(root, "manuscript"))[0];
+const zine = firstPage("manuscript");
 ok(await until(() => read(root, "manuscript", zine).includes("40°C λ")), "a zine box takes symbols at the caret");
 
 await finish();
