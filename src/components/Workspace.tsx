@@ -3,6 +3,7 @@ import type { ProjectStore } from "../project/store";
 import { useStore } from "../lib/useStore";
 import { Binder, NotesPanel } from "./Binder";
 import { Preview, type CompileReport } from "./Preview";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { EditorPane, GuideNotes } from "../editor/EditorPane";
 import { ZineEditor } from "../editor/ZineEditor";
 import type { SearchHighlight } from "../editor/extensions";
@@ -28,7 +29,8 @@ interface Props {
   onPickTheme: (t: Theme) => void;
   onBuildTheme: (base: Theme) => void;
   onDeleteTheme: (t: Theme) => void;
-  onClose: () => void;
+  /** Save and close the project; false if the writer chose to stay. */
+  onClose: () => Promise<boolean>;
   onNewProject: () => void;
   onOpenFolder: () => void;
   onOpenProject: (root: string) => void;
@@ -149,7 +151,7 @@ export function Workspace(p: Props) {
       {/* Binder + notes */}
       <aside className={settings.binderOpen ? "sidebar" : "sidebar collapsed"} aria-hidden={!settings.binderOpen}>
         {settings.binderOpen && (
-          <>
+          <ErrorBoundary area="binder" store={() => store} onProjects={p.onClose}>
             <div className="sidebar-head">
               <span className="project-title" title={store.root}>
                 {store.data.title}
@@ -159,7 +161,7 @@ export function Workspace(p: Props) {
               <Binder store={store} />
             </div>
             {!store.single && <NotesPanel store={store} spellcheck={settings.spellcheck} />}
-          </>
+          </ErrorBoundary>
         )}
       </aside>
       <button
@@ -192,7 +194,7 @@ export function Workspace(p: Props) {
               onProductionReport={store.template.mode === "script" ? () => void openProductionReport(store, jump) : undefined}
               onOpenFolder={p.onOpenFolder}
               onOpen={p.onOpenProject}
-              onClose={p.onClose}
+              onClose={() => void p.onClose()}
               onSettings={() => setShowSettings(true)}
               spellcheck={settings.spellcheck}
               onToggleSpellcheck={() => setSettings({ spellcheck: !settings.spellcheck })}
@@ -261,31 +263,34 @@ export function Workspace(p: Props) {
             </button>
           </div>
         )}
-        {sel?.kind === "doc" && store.docState(sel.id) && !store.missing.has(sel.id) && store.templateFor(sel.id).mode === "zine" ? (
-          <ZineEditor
-            key={sel.id}
-            store={store}
-            docId={sel.id}
-            header={<><DocTitle store={store} node={sel} /><GuideNotes guides={store.guideNotes(sel.id)} /></>}
-          />
-        ) : sel?.kind === "doc" && store.docState(sel.id) && !store.missing.has(sel.id) ? (
-          <EditorPane
-            key={sel.id}
-            store={store}
-            docId={sel.id}
-            template={store.templateFor(sel.id)}
-            guides={store.guideNotes(sel.id)}
-            onCursor={onCursor}
-            focusReq={focusReq?.docId === sel.id ? focusReq : null}
-            search={highlight}
-            spellcheck={settings.spellcheck}
-            header={<DocTitle store={store} node={sel} />}
-          />
-        ) : sel?.kind === "folder" ? (
-          <FolderView store={store} node={sel} />
-        ) : (
-          <div className="empty-main">{sel && store.missing.has(sel.id) ? "This file is missing on disk." : "Select or create a document in the binder."}</div>
-        )}
+        {/* A new boundary for each document, so another scene opens even if this one will not. */}
+        <ErrorBoundary key={sel?.id} area="editor" store={() => store} onProjects={p.onClose}>
+          {sel?.kind === "doc" && store.docState(sel.id) && !store.missing.has(sel.id) && store.templateFor(sel.id).mode === "zine" ? (
+            <ZineEditor
+              key={sel.id}
+              store={store}
+              docId={sel.id}
+              header={<><DocTitle store={store} node={sel} /><GuideNotes guides={store.guideNotes(sel.id)} /></>}
+            />
+          ) : sel?.kind === "doc" && store.docState(sel.id) && !store.missing.has(sel.id) ? (
+            <EditorPane
+              key={sel.id}
+              store={store}
+              docId={sel.id}
+              template={store.templateFor(sel.id)}
+              guides={store.guideNotes(sel.id)}
+              onCursor={onCursor}
+              focusReq={focusReq?.docId === sel.id ? focusReq : null}
+              search={highlight}
+              spellcheck={settings.spellcheck}
+              header={<DocTitle store={store} node={sel} />}
+            />
+          ) : sel?.kind === "folder" ? (
+            <FolderView store={store} node={sel} />
+          ) : (
+            <div className="empty-main">{sel && store.missing.has(sel.id) ? "This file is missing on disk." : "Select or create a document in the binder."}</div>
+          )}
+        </ErrorBoundary>
       </main>
 
       {/* Preview */}
@@ -299,7 +304,9 @@ export function Workspace(p: Props) {
                 document.body.classList.add("resizing");
               }}
             />
-            <Preview store={store} theme={p.theme} cursor={cursor} follow={settings.followCursor} onJump={jump} onReport={onReport} />
+            <ErrorBoundary area="preview" store={() => store} onProjects={p.onClose}>
+              <Preview store={store} theme={p.theme} cursor={cursor} follow={settings.followCursor} onJump={jump} onReport={onReport} />
+            </ErrorBoundary>
           </>
         )}
       </aside>

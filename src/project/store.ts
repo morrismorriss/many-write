@@ -104,6 +104,18 @@ export interface DocState {
   savedRev: number;
 }
 
+/** The words in some lines, one line each, even if a line is damaged. */
+function readableText(blocks: Block[]): string {
+  const line = (b: Block) => {
+    try {
+      return blockText(b);
+    } catch {
+      return "";
+    }
+  };
+  return Array.isArray(blocks) ? blocks.map(line).filter((t) => t.trim()).join("\n\n") : "";
+}
+
 export interface ConflictState {
   docId: string;
   title: string;
@@ -1528,6 +1540,52 @@ export class ProjectStore {
     await Promise.all([...this.notes.keys()].map((id) => this.flushNotes(id)));
     if (this.goalsTimer !== undefined) await this.writeGoals().catch(() => {});
     await this.queue;
+  }
+
+  /**
+   * Part of the app stopped working: save what was typed, then check the files really hold it.
+   * A document the crash left empty or unreadable never replaces a good file. True when
+   * everything is on disk.
+   */
+  async saveAfterCrash(): Promise<boolean> {
+    let whole = true;
+    for (const [id, d] of this.docs) {
+      if (d.rev === d.savedRev || !d.text.trim()) continue;
+      let text: string | null = null;
+      try {
+        text = serializeDoc({ blocks: d.blocks, frontMatter: null, notes: d.notes }, this.templateFor(id).mode);
+      } catch {
+        whole = false;
+      }
+      if (text?.trim()) continue;
+      const path = this.pathOf(id);
+      const words = text === null ? readableText(d.blocks) : "";
+      if (path && words) await this.stash(path, words, "unsaved").catch(() => {});
+      window.clearTimeout(this.saveTimers.get(id));
+      this.saveTimers.delete(id);
+      this.setFromDisk(id, d.text, d.hash);
+    }
+    try {
+      await this.flushAll();
+    } catch {
+      whole = false;
+    }
+    if (!whole || this.isDirty() || this.conflict) return false;
+    const files = [
+      ...[...this.docs].map(([id, d]) => [this.missing.has(id) ? null : this.pathOf(id), d.hash] as const),
+      ...[...this.notes].map(([id, n]) => [this.notesPath(id), n.hash] as const),
+    ].filter((f): f is readonly [string, string] => !!f[0] && !!f[1]);
+    const onDisk = await fsApi.hashes(files.map(([path]) => path)).catch(() => []);
+    return files.every(([, hash], i) => onDisk[i] === hash);
+  }
+
+  /** Every title, name and word in the open project, so error details can leave them all out. */
+  allWriting(): string[] {
+    const out = [this.data.title, this.data.author];
+    walkNodes(this.data.binder, (n) => void out.push(n.title));
+    for (const d of this.docs.values()) out.push(d.text, readableText(d.blocks));
+    for (const n of this.notes.values()) out.push(n.text);
+    return out;
   }
 
   private saveDoc(id: string): Promise<void> {

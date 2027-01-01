@@ -6,6 +6,7 @@ import { ThemeBuilder } from "./components/ThemeBuilder";
 import { confirmFirst } from "./components/Confirm";
 import { appPaths, isTauri, openWindow, permit, pickDone, pickFile, pickFolder } from "./lib/backend";
 import { loadEmojiFont } from "./lib/emojiFont";
+import { leaveProject, session } from "./lib/session";
 import { ImportDialog } from "./components/ImportDialog";
 import { ImportTemplateDialog } from "./components/ImportTemplateDialog";
 import { DonateDialog, donateOnLaunch } from "./components/Donate";
@@ -26,7 +27,10 @@ import {
 export function App() {
   const [settings, setSettingsState] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [custom, setCustom] = useState<Theme[]>([]);
-  const [store, setStore] = useState<ProjectStore | null>(null);
+  const [store, setStore] = useState<ProjectStore | null>(() => session.store);
+  useEffect(() => {
+    session.store = store;
+  }, [store]);
   const [error, setError] = useState<string | null>(null);
   const [building, setBuilding] = useState<Theme | null>(null);
   const [themeFolder, setThemeFolder] = useState("");
@@ -63,7 +67,7 @@ export function App() {
       setReady(true);
       const last = new URLSearchParams(window.location.search).get("project");
       // eslint-disable-next-line react-hooks/immutability -- runs after the first render, when openProject exists
-      if (last) void openProject(last);
+      if (last && !session.store && !session.left) void openProject(last);
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, at launch
 
@@ -79,14 +83,7 @@ export function App() {
     });
   }, []);
 
-  /** Save and close the open project. False if a save failed and the writer chose to stay. */
-  const leaveCurrent = async () => {
-    if (!store) return true;
-    await store.flushAll().catch(() => {});
-    if (store.isDirty() && !(await confirmFirst({ title: "Close this project without saving?", detail: "Some changes could not be saved and will be lost.", yes: "Close anyway", danger: true }))) return false;
-    await store.close().catch(() => {});
-    return true;
-  };
+  const leaveCurrent = () => leaveProject(store);
 
   /** Say what went wrong, where the writer is looking: over the open project, or on the start screen. */
   const report = (e: unknown) => (store ? store.toast((e as Error).message, "error") : setError((e as Error).message));
@@ -134,8 +131,9 @@ export function App() {
   };
 
   const closeProject = async () => {
-    if (!(await leaveCurrent())) return;
+    if (!(await leaveCurrent())) return false;
     setStore(null);
+    return true;
   };
 
   // Save before the window closes.
@@ -205,7 +203,7 @@ export function App() {
           onPickTheme={pickTheme}
           onBuildTheme={(base) => setBuilding(base)}
           onDeleteTheme={(t) => void deleteTheme(t)}
-          onClose={() => void closeProject()}
+          onClose={closeProject}
           onNewProject={() => {
             setStartNew(true);
             void closeProject();

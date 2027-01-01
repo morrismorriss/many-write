@@ -475,6 +475,12 @@ kbd { font: 11px var(--ui-font); color: var(--muted); }
 .toast.warn { background: #8a5a0b; }
 .toast.error { background: #b23a35; }
 
+/* A part of the window that stopped working. It fits the narrow binder as well as the whole window. */
+.crash { margin: auto; padding: 24px 20px; width: min(520px, 100%); }
+.crash h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+.crash-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.crash-details { width: 100%; height: 120px; margin-top: 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); font-size: 12px; resize: vertical; }
+
 /* ----------------------------------------------------------------- welcome */
 .welcome { height: 100%; overflow: auto; display: flex; justify-content: center; padding: 12vh 24px 48px; }
 .welcome-inner { width: min(640px, 100%); }

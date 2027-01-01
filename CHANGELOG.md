@@ -4,6 +4,10 @@ What's new in Many Write, newest version first.
 
 ## [Unreleased]
 
+### Added
+
+- If part of the window stops working, the rest keeps going. Many Write saves what you typed first, then tells you what happened and whether everything is saved. You can try again, go back to your projects, or copy the error details to report the problem. The details hold none of your writing and no folder names, and nothing is sent anywhere.
+
 ### Fixed
 
 - Enter on a heading now always leads to text, never to a second heading. At the end of a heading it starts a normal line. In the middle, the second half becomes text. At the start, it opens an empty line of text above. This also fixes Heading 1 in books and articles, where every Enter made another heading.
