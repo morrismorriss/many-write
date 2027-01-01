@@ -90,8 +90,7 @@ await page.keyboard.press("Enter"); // -> scene heading
 await type("Scene 2");
 await page.keyboard.press("Enter"); // -> direction
 await page.keyboard.press("Enter"); // empty direction -> transition (cycle)
-await page.keyboard.press("Enter"); // -> scene heading
-await page.keyboard.press("Enter"); // -> character
+await page.keyboard.press("Enter"); // -> character: never a second scene heading under the first
 await type("An");
 await page.keyboard.press("Enter");
 await type("Hello again.");
