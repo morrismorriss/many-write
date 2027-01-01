@@ -8,6 +8,10 @@ What's new in Many Write, newest version first.
 
 - A **Print** button above the preview, and **Print…** in the File menu.
 
+### Changed
+
+- The File menu is shorter: **New document…** and **Open document…** are gone from it. **Open document…** is still on the start screen, and New project has a Document format.
+
 ### Fixed
 
 - Printing (⌘P, or Ctrl+P) now prints your typeset pages. It used to print a picture of the app window.

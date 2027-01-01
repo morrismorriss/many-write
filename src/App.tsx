@@ -3,7 +3,7 @@ import { ProjectStore } from "./project/store";
 import { Welcome } from "./components/Welcome";
 import { Workspace } from "./components/Workspace";
 import { ThemeBuilder } from "./components/ThemeBuilder";
-import { appPaths, fsApi, isTauri, openWindow, pickFile, pickFolder, pickSavePath } from "./lib/backend";
+import { appPaths, isTauri, openWindow, pickFile, pickFolder } from "./lib/backend";
 import { loadEmojiFont } from "./lib/emojiFont";
 import { ImportDialog } from "./components/ImportDialog";
 import { ImportTemplateDialog } from "./components/ImportTemplateDialog";
@@ -107,16 +107,6 @@ export function App() {
     const p = await pickFile("Open a document", ["md", "markdown", "txt", "fountain"], await docsDir());
     if (p) void openProject(p);
   };
-  const newDocument = async () => {
-    const p = await pickSavePath("New document", `${await docsDir()}/Untitled.md`, "md");
-    if (!p) return;
-    try {
-      if (!(await fsApi.exists(p))) await fsApi.write(p, "", null);
-      void openProject(p);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
   const importFile = async () => {
     const p = await pickFile("Import a document", ["docx", "fdx", "fountain", "pdf", "rtf", "md", "txt"], await docsDir());
     if (p) setImporting(p);
@@ -205,8 +195,6 @@ export function App() {
           }}
           onOpenFolder={() => void pickFolder("Open a project folder", store.root.replace(/\/[^/]*$/, "")).then((r) => { if (r) void openProject(r); })}
           onOpenProject={(r) => void openProject(r)}
-          onNewDocument={() => void newDocument()}
-          onOpenDocument={() => void openDocument()}
           onImport={() => void importFile()}
           onImportTemplate={() => void importTemplate()}
           onNewWindow={() => void openWindow().catch((e) => store.toast(`Could not open a window: ${(e as Error).message}`, "error"))}

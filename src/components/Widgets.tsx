@@ -46,8 +46,6 @@ interface FileMenuProps {
   onOpenInWindow: (root: string) => void;
   onDonate: () => void;
   onNew: () => void;
-  onNewDocument: () => void;
-  onOpenDocument: () => void;
   onImport: () => void;
   onImportTemplate: () => void;
   onOpenFolder: () => void;
@@ -88,12 +86,6 @@ export function FileMenu(p: FileMenuProps) {
           </button>
           <button className="menu-item" onClick={run(p.onOpenFolder)} data-testid="file-open">
             Open project folder…
-          </button>
-          <button className="menu-item" onClick={run(p.onNewDocument)} data-testid="file-new-doc">
-            New document…
-          </button>
-          <button className="menu-item" onClick={run(p.onOpenDocument)} data-testid="file-open-doc">
-            Open document…
           </button>
           <button className="menu-item two-line" onClick={run(p.onImport)} data-testid="file-import">
             <span>Import…</span>
