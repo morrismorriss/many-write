@@ -4,6 +4,8 @@ What's new in Many Write, newest version first.
 
 ## [Unreleased]
 
+## [0.16.0] - 2027-01-01
+
 ### Added
 
 - **Print…** now asks whether to print everything or only the open scene or chapter. For a zine, it tells you which edge to flip the paper on. It is in the Export menu too, and if printing fails it offers a PDF instead.
