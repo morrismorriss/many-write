@@ -7,6 +7,8 @@
 // text with page numbers at the top right; the first text page is page 2.
 
 // Read by matter.typ, so Works Cited and Bibliography pages follow the style.
+#import "breaks.typ": break-mark, mw-break
+
 #let mw-essay = state("mw-essay", none)
 
 // Line box of exactly 1em, so leading 1em is true double spacing (2em per line).
@@ -23,8 +25,10 @@
   style: "mla", instructor: "", course: "",
   font: "Libertinus Serif", paper: "us-letter",
   page-fill: white, text-fill: black,
+  scene-break: none, scene-break-image: none,
   body,
 ) = {
+  mw-break.update((style: scene-break, image: scene-break-image))
   let title = if title != none and title != "" { title } else { "Untitled" }
   // MLA and Chicago both join a subtitle to the title with a colon.
   if subtitle != none and subtitle != "" { title = title + ": " + subtitle }
@@ -99,7 +103,7 @@
       block(above: double, below: 0pt, inset: (left: 0.5in), par(first-line-indent: 0pt, body))
     }
   } else if kind == "scene_break" {
-    block(above: double, below: 0pt, width: 100%, align(center, "* * *"))
+    block(above: double, below: 0pt, width: 100%, align(center, break-mark("* * *")))
   } else {
     // par(): a lone body in a block is not a paragraph, so it would miss the indent.
     block(above: double, below: 0pt, par(body))

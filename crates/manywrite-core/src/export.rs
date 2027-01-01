@@ -47,6 +47,20 @@ pub struct Block {
     /// Scripts: the speaker's column when two to six characters speak at once (0 = leftmost).
     #[serde(default)]
     pub sim: Option<u32>,
+    /// Scene breaks: the style the project chose ("line", "hearts", "stars" or "image"); none = asterisks.
+    #[serde(default)]
+    pub mark: Option<String>,
+}
+
+const BAD_PICTURE: &str = "The scene break picture could not be read.";
+
+/// The project's own scene break picture, as a PNG of this many pixels.
+#[derive(Debug, Deserialize)]
+pub struct Picture {
+    /// Base64.
+    pub data: String,
+    pub width: u32,
+    pub height: u32,
 }
 
 /** The cue that opens a simultaneous row: two to six characters speak together. */
@@ -80,6 +94,9 @@ pub struct ExportDoc {
     /// Chicago notes: the note texts, keyed by the ids on the note runs.
     #[serde(default)]
     pub notes: Vec<Note>,
+    /// The scene break picture, when the project's breaks are drawn with one.
+    #[serde(default)]
+    pub break_picture: Option<Picture>,
 }
 
 fn default_lang() -> String {
@@ -440,6 +457,18 @@ impl PageNumbers {
     }
 }
 
+/// The scene break picture in a line of text, as tall as on the typeset page (1.6em) and never wider than the text.
+fn picture_xml(picture: &Picture, text_width: u32, half_points: u32) -> String {
+    const EMU_PER_POINT: f64 = 12700.0;
+    let (w, h) = (f64::from(picture.width), f64::from(picture.height));
+    let tall = 1.6 * f64::from(half_points) / 2.0;
+    let scale = (tall / h).min(f64::from(text_width) / 20.0 / w);
+    let (cx, cy) = ((w * scale * EMU_PER_POINT) as u64, (h * scale * EMU_PER_POINT) as u64);
+    format!(
+        r#"<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="1" name="Scene break" descr="Scene break"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="Scene break"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId10"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
+    )
+}
+
 pub fn docx(doc: &ExportDoc) -> Result<Vec<u8>, String> {
     let script = matches!(doc.template.as_str(), "stage-play" | "screenplay");
     let essay = doc.template == "essay";
@@ -522,6 +551,7 @@ pub fn docx(doc: &ExportDoc) -> Result<Vec<u8>, String> {
         "stage-play" | "screenplay" => 8640,
         _ => 8784,
     };
+    let picture = doc.break_picture.as_ref().filter(|p| p.width > 0 && p.height > 0);
     let para = |block: &Block, in_cell: bool| -> String {
         if block.kind == "page_break" {
             return "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>".to_string();
@@ -566,7 +596,24 @@ pub fn docx(doc: &ExportDoc) -> Result<Vec<u8>, String> {
             let left = 540 + 360 * block.indent.min(5);
             p.push_str(&format!("<w:ind w:left=\"{left}\" w:hanging=\"360\"/>"));
         }
+        let mark = if block.kind == "scene_break" { block.mark.as_deref() } else { None };
+        if mark == Some("line") {
+            // A drawn rule in the middle 28% of the page, as in the PDF: fonts seldom have a long enough dash.
+            let side = text_width * 36 / 100;
+            p.push_str(&format!(r#"<w:pBdr><w:top w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr><w:ind w:left="{side}" w:right="{side}" w:firstLine="0"/></w:pPr></w:p>"#));
+            return p;
+        }
         p.push_str("</w:pPr>");
+        if let (Some("image"), Some(picture)) = (mark, &picture) {
+            p.push_str(&picture_xml(picture, text_width, size));
+            p.push_str("</w:p>");
+            return p;
+        }
+        if mark == Some("stars") {
+            // The text font has no star; these are on every Windows PC and Mac.
+            p.push_str(r#"<w:r><w:rPr><w:rFonts w:ascii="Segoe UI Symbol" w:hAnsi="Segoe UI Symbol" w:eastAsia="Segoe UI Symbol" w:cs="Apple Symbols"/></w:rPr><w:t xml:space="preserve">★   ★   ★</w:t></w:r></w:p>"#);
+            return p;
+        }
         if tp_columns > 1 && style == "title_page_middle" {
             p.push_str("<w:r><w:tab/></w:r>");
         }
@@ -712,9 +759,10 @@ pub fn docx(doc: &ExportDoc) -> Result<Vec<u8>, String> {
     } else {
         String::new()
     };
+    let png_type = if picture.is_some() { r#"<Default Extension="png" ContentType="image/png"/>"# } else { "" };
     let content_types = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>{header_types}{notes_types}</Types>"#
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">{png_type}<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>{header_types}{notes_types}</Types>"#
     );
     let rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>"#;
@@ -728,9 +776,14 @@ pub fn docx(doc: &ExportDoc) -> Result<Vec<u8>, String> {
     } else {
         String::new()
     };
+    let picture_rel = if picture.is_some() {
+        r#"<Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/scene-break.png"/>"#
+    } else {
+        ""
+    };
     let doc_rels = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>{header_rels}{notes_rel}</Relationships>"#
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>{header_rels}{notes_rel}{picture_rel}</Relationships>"#
     );
 
     let mut files = vec![
@@ -750,6 +803,9 @@ pub fn docx(doc: &ExportDoc) -> Result<Vec<u8>, String> {
 <w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p/></w:hdr>"#
                 .to_vec(),
         ));
+    }
+    if let Some(p) = picture {
+        files.push(("word/media/scene-break.png", crate::api::base64_decode(&p.data).ok_or(BAD_PICTURE)?));
     }
     if let Some(n) = &numbering {
         files.extend(n.parts());
@@ -782,6 +838,11 @@ p.article { text-indent: 0; margin: 0 0 0.8em; }
 blockquote { margin: 1em 2em; font-style: italic; }
 hr.scene-break { border: none; text-align: center; margin: 1em 0; }
 hr.scene-break::after { content: "* * *"; }
+hr.scene-break.line { border-top: 1px solid; width: 28%; margin: 1.5em auto; }
+hr.scene-break.line::after { content: none; }
+p.scene-break { text-indent: 0; text-align: center; margin: 1em 0; }
+p.scene-break + p { text-indent: 0; }
+p.scene-break img { height: 1.6em; max-width: 100%; object-fit: contain; }
 p.citation { text-indent: -2em; margin: 0 0 0.6em 2em; }
 p.center { text-indent: 0; text-align: center; }
 table.title-cols { width: 100%; border-collapse: collapse; table-layout: fixed; }
@@ -999,7 +1060,13 @@ pub fn epub(doc: &ExportDoc) -> Result<Vec<u8>, String> {
             "heading" | "scene_heading" => html.push_str(&format!("<h2>{inline}</h2>\n")),
             "subheading" => html.push_str(&format!("<h3>{inline}</h3>\n")),
             "quote" => html.push_str(&format!("<blockquote><p class=\"first\">{inline}</p></blockquote>\n")),
-            "scene_break" => html.push_str("<hr class=\"scene-break\"/>\n"),
+            "scene_break" => html.push_str(match b.mark.as_deref() {
+                Some("line") => "<hr class=\"scene-break line\"/>\n",
+                Some("hearts") => "<p class=\"scene-break\">\u{2665}\u{a0}\u{a0}\u{a0}\u{2665}\u{a0}\u{a0}\u{a0}\u{2665}</p>\n",
+                Some("stars") => "<p class=\"scene-break\">\u{2605}\u{a0}\u{a0}\u{a0}\u{2605}\u{a0}\u{a0}\u{a0}\u{2605}</p>\n",
+                Some("image") if doc.break_picture.is_some() => "<p class=\"scene-break\"><img src=\"scene-break.png\" alt=\"* * *\"/></p>\n",
+                _ => "<hr class=\"scene-break\"/>\n",
+            }),
             "stanza_break" => html.push_str("<div class=\"stanza-break\"></div>\n"),
             "line" => html.push_str(&format!("<p>{inline}</p>\n")),
             "character" => html.push_str(&format!("<p class=\"first\" style=\"text-align:center;margin-top:1em\">{}</p>\n", inline.to_uppercase())),
@@ -1053,6 +1120,10 @@ pub fn epub(doc: &ExportDoc) -> Result<Vec<u8>, String> {
     ];
     let body_class = if poem { " class=\"poem\"" } else { "" };
     let mut manifest = String::new();
+    if let Some(p) = &doc.break_picture {
+        files.push(("OEBPS/scene-break.png".into(), crate::api::base64_decode(&p.data).ok_or(BAD_PICTURE)?));
+        manifest.push_str(r#"<item id="scene-break" href="scene-break.png" media-type="image/png"/>"#);
+    }
     let mut spine = String::new();
     let mut nav = String::new();
     for (i, (ch_title, html)) in chapters.iter().enumerate() {
@@ -1148,7 +1219,9 @@ mod tests {
                 label: None,
                 indent: 0,
                 sim: None,
+                mark: None,
             }],
+            break_picture: None,
         }
     }
 
@@ -1181,9 +1254,58 @@ mod tests {
         assert!(!zip.contains("First note."));
     }
 
-    fn script_doc() -> ExportDoc {
-        let line = |kind: &str, text: &str, sim: Option<u32>| Block { kind: kind.into(), runs: vec![run(text)], label: None, indent: 0, sim };
+    /// A book with one scene break in the given style, and a picture for "image".
+    fn book_with_break(template: &str, mark: Option<&str>) -> ExportDoc {
+        let block = |kind: &str, text: &str| Block { kind: kind.into(), runs: vec![run(text)], label: None, indent: 0, sim: None, mark: None };
         ExportDoc {
+            template: template.into(),
+            style: String::new(),
+            notes: Vec::new(),
+            blocks: vec![block("paragraph", "Before."), Block { runs: Vec::new(), mark: mark.map(Into::into), ..block("scene_break", "") }, block("paragraph", "After.")],
+            break_picture: (mark == Some("image")).then(|| Picture { data: crate::api::base64_encode(b"PNG DATA"), width: 400, height: 100 }),
+            ..doc("")
+        }
+    }
+
+    #[test]
+    fn scene_breaks_look_as_chosen_in_word() {
+        for template in ["book", "article", "essay", "document"] {
+            let word = |mark| text(&docx(&book_with_break(template, mark)).unwrap());
+            assert!(word(None).contains("<w:t>* * *</w:t>"), "{template}");
+            assert!(word(Some("stars")).contains("★   ★   ★"), "{template}");
+            let line = word(Some("line"));
+            assert!(line.contains(r#"<w:pBdr><w:top w:val="single""#) && !line.contains("* * *"), "{template}");
+            let image = word(Some("image"));
+            assert!(image.contains(r#"r:embed="rId10""#) && image.contains(r#"Id="rId10""#) && image.contains("word/media/scene-break.png") && image.contains("PNG DATA"), "{template}");
+            assert!(image.contains(r#"Extension="png""#) && !image.contains("* * *"), "{template}");
+            // 400 x 100 pixels keep their shape.
+            let size: Vec<u64> = ["cx=\"", "cy=\""].iter().map(|k| image.split(k).nth(1).unwrap().split('"').next().unwrap().parse().unwrap()).collect();
+            assert!((size[0] as f64 / size[1] as f64 - 4.0).abs() < 0.01, "{template}: {size:?}");
+            assert!(!word(None).contains("scene-break.png"), "{template}");
+        }
+    }
+
+    #[test]
+    fn scene_breaks_look_as_chosen_in_e_books() {
+        for template in ["book", "article", "essay", "document"] {
+            let book = |mark| text(&epub(&book_with_break(template, mark)).unwrap());
+            assert!(book(None).contains("<hr class=\"scene-break\"/>"), "{template}");
+            assert!(book(Some("line")).contains("<hr class=\"scene-break line\"/>"), "{template}");
+            assert!(book(Some("hearts")).contains("<p class=\"scene-break\">♥"), "{template}");
+            assert!(book(Some("stars")).contains("<p class=\"scene-break\">★"), "{template}");
+            let image = book(Some("image"));
+            assert!(image.contains("<img src=\"scene-break.png\"") && image.contains("OEBPS/scene-break.png") && image.contains("href=\"scene-break.png\" media-type=\"image/png\"") && image.contains("PNG DATA"), "{template}");
+        }
+        // The file was lost: asterisks.
+        let lost = ExportDoc { break_picture: None, ..book_with_break("book", Some("image")) };
+        assert!(text(&epub(&lost).unwrap()).contains("<hr class=\"scene-break\"/>"));
+        assert!(text(&docx(&lost).unwrap()).contains("* * *"));
+    }
+
+    fn script_doc() -> ExportDoc {
+        let line = |kind: &str, text: &str, sim: Option<u32>| Block { kind: kind.into(), runs: vec![run(text)], label: None, indent: 0, sim, mark: None };
+        ExportDoc {
+            break_picture: None,
             title: "Play".into(),
             author: "A".into(),
             template: "stage-play".into(),
@@ -1237,10 +1359,10 @@ mod tests {
         let mut doc = doc("footnotes");
         doc.template = "book".into();
         doc.blocks = vec![
-            Block { kind: "matter_title".into(), runs: vec![run("Chapters")], label: Some("Chapters".into()), indent: 0, sim: None },
-            Block { kind: "chapter_link".into(), runs: vec![run("The Storm")], label: Some("mw-chapter-1".into()), indent: 0, sim: None },
-            Block { kind: "chapter".into(), runs: vec![run("The Storm")], label: Some("mw-chapter-1".into()), indent: 0, sim: None },
-            Block { kind: "paragraph".into(), runs: vec![run("Rain.")], label: None, indent: 0, sim: None },
+            Block { kind: "matter_title".into(), runs: vec![run("Chapters")], label: Some("Chapters".into()), indent: 0, sim: None, mark: None },
+            Block { kind: "chapter_link".into(), runs: vec![run("The Storm")], label: Some("mw-chapter-1".into()), indent: 0, sim: None, mark: None },
+            Block { kind: "chapter".into(), runs: vec![run("The Storm")], label: Some("mw-chapter-1".into()), indent: 0, sim: None, mark: None },
+            Block { kind: "paragraph".into(), runs: vec![run("Rain.")], label: None, indent: 0, sim: None, mark: None },
         ];
         let zip = text(&epub(&doc).unwrap());
         assert!(zip.contains(r#"<h1>Chapters</h1>"#));

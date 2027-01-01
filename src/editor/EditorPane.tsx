@@ -8,7 +8,8 @@ import { ElementNode, ImageNode, NoteRefNode, ScriptDocument, ScriptKeys, Underl
 import { CitationDialog } from "../components/CitationDialog";
 import { NoteDialog } from "../components/NoteDialog";
 import { EmojiPopover, type EmojiPoint } from "../components/EmojiPicker";
-import { newId, roleOf } from "../project/model";
+import { SceneBreakPopover } from "../components/SceneBreaks";
+import { defaultSceneBreak, newId, roleOf } from "../project/model";
 import { elementLabel, hasType, type ElementType, type Template } from "../formats/templates";
 import { parseInline, serializeRuns, parseDoc, serializeDoc, type Block } from "../formats/markdown";
 import { noteEntry } from "../formats/citations";
@@ -24,11 +25,11 @@ function editorHint(template: Template): string {
   return `Tab cycles types · ${enter} · / for the menu`;
 }
 
-/** Books: the scene break divider the writer chose, shown in the editor as on the page. */
-function useSceneBreakStyle(store: ProjectStore, template: Template): React.CSSProperties | undefined {
-  const s = store.data.settings;
-  const style = template.id === "book" ? (s.sceneBreak ?? "asterisks") : undefined;
-  const img = style === "image" ? s.sceneBreakImage : undefined;
+/** The scene break the writer chose, shown in the editor as on the page. Undefined where it has the format's own look. */
+function useSceneBreakStyle(store: ProjectStore): React.CSSProperties | undefined {
+  const mark = store.sceneBreak();
+  const style = mark && (mark.style !== defaultSceneBreak(store.data.template) || store.data.template === "book") ? mark.style : undefined;
+  const img = mark?.image;
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the old picture must not show while the new one loads
@@ -128,7 +129,9 @@ export function EditorPane({ store, docId, template, onCursor, header, guides = 
   const editorRef = useRef<Editor | null>(null);
   const citable = () => CITING.includes(templateRef.current.id) && ["manuscript", "archive"].includes(roleOf(store.data, docId) ?? "");
   const extRev = useRef(doc.externalRev);
-  const breakStyle = useSceneBreakStyle(store, template);
+  const breakStyle = useSceneBreakStyle(store);
+  /** The scene break that was clicked: the choices open under it. */
+  const [breakAt, setBreakAt] = useState<HTMLElement | null>(null);
   const hint = () => {
     const h = store.hintFor(docId);
     return h && (!h.type || hasType(templateRef.current, h.type)) ? h : h ? { text: h.text } : null;
@@ -159,7 +162,12 @@ export function EditorPane({ store, docId, template, onCursor, header, guides = 
         spellcheck: String(spellcheck),
         "data-testid": "editor",
       },
-      handleClickOn: (_view, _pos, node) => {
+      handleClickOn: (view, _pos, node, nodePos) => {
+        if (node.type.name === "element" && ["scene_break", "divider"].includes(node.attrs.type as string) && store.sceneBreak() && !store.single) {
+          const el = view.nodeDOM(nodePos);
+          if (el instanceof HTMLElement) setBreakAt(el);
+          return false; // the cursor still goes there
+        }
         if (node.type.name !== "noteRef") return false;
         setNoteEdit({ id: node.attrs.id as string, isNew: false });
         return true;
@@ -247,7 +255,7 @@ export function EditorPane({ store, docId, template, onCursor, header, guides = 
         </div>
       </div>
       <div className="editor-scroll">
-        <div className={breakStyle && "--break-img" in breakStyle ? "editor-column break-img" : "editor-column"} style={breakStyle}>
+        <div className={breakStyle && "--break-img" in breakStyle ? "editor-column break-own break-img" : breakStyle ? "editor-column break-own" : "editor-column"} style={breakStyle}>
           {header}
           <GuideNotes guides={guides} />
           <EditorContent editor={editor} />
@@ -275,6 +283,7 @@ export function EditorPane({ store, docId, template, onCursor, header, guides = 
           }}
         />
       )}
+      {breakAt && <SceneBreakPopover store={store} at={breakAt} onClose={() => setBreakAt(null)} />}
       {emojiAt && (
         <EmojiPopover
           at={emojiAt}

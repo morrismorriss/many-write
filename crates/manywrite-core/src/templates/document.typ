@@ -2,6 +2,7 @@
 // paragraphs, lists, to-dos, quotes, callouts and dividers.
 
 #import "bubbles.typ": text-bubble
+#import "breaks.typ": break-mark, mw-break
 
 #let mw-num = counter("mw-num")
 
@@ -9,8 +10,10 @@
   title: none, subtitle: none, author: none, contact: none, date: none, cover: none, title-page: false,
   font: "Libertinus Serif", paper: "us-letter",
   page-fill: white, text-fill: black,
+  scene-break: none, scene-break-image: none,
   body,
 ) = {
+  mw-break.update((style: scene-break, image: scene-break-image))
   set document(title: if title != none { title } else { "Untitled" })
   set text(font: font, size: 11.5pt, fill: text-fill, lang: "en", costs: (orphan: 100%, widow: 100%))
   set par(justify: false, leading: 0.7em, spacing: 0.7em)
@@ -62,7 +65,12 @@
   } else if kind == "callout" {
     block(above: gap, below: 0pt, width: 100%, inset: 0.8em, radius: 4pt, fill: luma(240), body)
   } else if kind == "divider" or kind == "scene_break" {
-    block(above: 1.2em, below: 0.4em, line(length: 100%, stroke: 0.5pt + luma(160)))
+    // A document's own break is a line right across; the writer can choose another.
+    context if mw-break.get().style == none {
+      block(above: 1.2em, below: 0.4em, line(length: 100%, stroke: 0.5pt + luma(160)))
+    } else {
+      block(above: 1.2em, below: 0.4em, width: 100%, align(center, break-mark("* * *")))
+    }
   } else if kind == "centered" {
     block(above: gap, below: 0pt, width: 100%, align(center, body))
   } else {

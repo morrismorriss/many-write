@@ -41,6 +41,7 @@ import {
   parentOf,
   playOf,
   PROJECT_FILE,
+  defaultSceneBreak,
   projectFolderName,
   ROOTS,
   TYPESET_ROLES,
@@ -314,6 +315,7 @@ export class ProjectStore {
   private noteTimers = new Map<string, number>();
   private pollTimer: number | null = null;
   private toastSeq = 0;
+  private breakPictureGone = false;
   private closed = false;
 
   private constructor(root: string, data: ProjectFile, hash: string | null) {
@@ -345,6 +347,7 @@ export class ProjectStore {
     const changed = await store.reconcile();
     if (changed || created) await store.writeProject(true);
     await store.loadManuscript();
+    await store.checkBreakPicture();
     await store.loadExtras();
     const first = manuscriptOrder(store.data).find((x) => x.node.kind === "doc");
     store.selectedId = first?.node.id ?? null;
@@ -1257,6 +1260,24 @@ export class ProjectStore {
     return findNode(this.data, id);
   }
 
+  /** How scene breaks look in this project (undefined: this format has no choice). Asterisks if the picture's file is missing. */
+  sceneBreak(): ProjectMeta["sceneBreak"] {
+    const normal = defaultSceneBreak(this.data.template);
+    if (!normal) return undefined;
+    const { sceneBreak = normal, sceneBreakImage: image } = this.data.settings;
+    if (sceneBreak !== "image") return { style: sceneBreak };
+    return image && !this.breakPictureGone ? { style: "image", image } : { style: "asterisks" };
+  }
+
+  /** Look whether the scene break picture is still in the project folder. */
+  async checkBreakPicture() {
+    const { sceneBreak, sceneBreakImage } = this.data.settings;
+    const gone = sceneBreak === "image" && !!sceneBreakImage && !(await fsApi.exists(this.abs(sceneBreakImage)).catch(() => false));
+    if (gone === this.breakPictureGone) return;
+    this.breakPictureGone = gone;
+    this.emit();
+  }
+
   meta(): ProjectMeta {
     return {
       title: this.data.title,
@@ -1267,8 +1288,7 @@ export class ProjectStore {
       paper: this.data.settings.paper,
       sceneNewPage: this.template.mode === "script" ? sceneNewPageDefault(this.data.template, this.data.settings.sceneNewPage) : undefined,
       autoContd: this.template.mode === "script" ? (this.data.settings.autoContd ?? this.data.template === "screenplay") : undefined,
-      sceneBreak:
-        this.data.template === "book" ? { style: this.data.settings.sceneBreak ?? "asterisks", image: this.data.settings.sceneBreakImage } : undefined,
+      sceneBreak: this.sceneBreak(),
       essay:
         this.data.template === "essay"
           ? {
@@ -1781,6 +1801,7 @@ export class ProjectStore {
     this.recordProject("Change the project details");
     Object.assign(this.data, rest);
     if (settings) Object.assign(this.data.settings, settings);
+    if (settings?.sceneBreakImage) this.breakPictureGone = false;
     this.emit();
     await this.saveProject();
   }
@@ -2280,6 +2301,7 @@ export class ProjectStore {
       this.scheduleArchive();
       this.emit();
     }
+    await this.checkBreakPicture();
   }
 
   docState(id: string) {

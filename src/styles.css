@@ -272,7 +272,7 @@ kbd { font: 11px var(--ui-font); color: var(--muted); }
 .mode-prose .el-scene_break:has(> br.ProseMirror-trailingBreak)::before { content: var(--break, "* * *"); }
 .break-img .mode-prose .el-scene_break.is-empty::before,
 .break-img .mode-prose .el-scene_break:has(> br.ProseMirror-trailingBreak)::before {
-  content: ""; display: inline-block; width: 8em; height: 1.6em; background: var(--break-img) center / contain no-repeat; vertical-align: middle;
+  content: ""; display: inline-block; width: 100%; height: 1.6em; background: var(--break-img) center / contain no-repeat; vertical-align: middle;
 }
 .mode-prose > p:first-child { margin-top: 0; }
 /* Works Cited and Bibliography entries: a hanging indent, as on the page. */
@@ -638,6 +638,11 @@ mark, .search-hit { background: rgba(255, 196, 0, 0.35); color: inherit; border-
 .el-divider { height: 1.4em; min-height: 0 !important; }
 .el-divider::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--border); }
 .el-divider.is-empty::before { content: none !important; }
+/* A document's break is a line across the page until another style is chosen. */
+.break-own .mode-notes .el-divider::after { content: var(--break, ""); border: 0; top: 0; text-align: center; color: var(--muted); }
+.break-img .mode-notes .el-divider::after { height: 1.4em; background: var(--break-img) center / contain no-repeat; }
+.mw-editor .el-scene_break, .mw-editor .el-divider { cursor: pointer; }
+.break-panel { width: max-content; }
 .mode-prose .el-centered { text-align: center; margin-top: 0.85em; }
 /* A typed title page: a tab splits a line into columns, so show it as a wide gap. */
 .tmpl-title-page p { white-space: pre-wrap; tab-size: 8; }

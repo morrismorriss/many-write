@@ -1,8 +1,7 @@
 // Book: chapters, headings, paragraphs, front matter, trim size and page numbers.
 
 #import "bubbles.typ": text-bubble
-
-#let mw-break = state("mw-break", (style: "asterisks", image: none))
+#import "breaks.typ": break-mark, mw-break
 
 #let conf(
   title: none, subtitle: none, author: none, contact: none, date: none, cover: none, title-page: true,
@@ -38,20 +37,6 @@
   body
 }
 
-// How a scene break is drawn: asterisks, a short rule, three hearts or a picture.
-#let break-mark() = context {
-  let b = mw-break.get()
-  if b.style == "line" {
-    line(length: 28%, stroke: 0.6pt)
-  } else if b.style == "hearts" {
-    text(size: 0.85em, sym.suit.heart.filled + h(1.1em) + sym.suit.heart.filled + h(1.1em) + sym.suit.heart.filled)
-  } else if b.style == "image" and b.image != none {
-    image(b.image, height: 1.6em)
-  } else {
-    sym.ast.op + h(1em) + sym.ast.op + h(1em) + sym.ast.op
-  }
-}
-
 #let el(kind, prev, sender: none, body) = {
   if kind in ("text_left", "text_right") {
     text-bubble(kind, prev, body, sender: sender)
@@ -64,7 +49,7 @@
   } else if kind == "quote" {
     block(above: 1em, below: 1em, pad(x: 1.5em, par(first-line-indent: 0pt, body)))
   } else if kind == "scene_break" {
-    block(above: 1em, below: 1em, width: 100%, align(center, break-mark()))
+    block(above: 1em, below: 1em, width: 100%, align(center, break-mark(sym.ast.op + h(1em) + sym.ast.op + h(1em) + sym.ast.op)))
   } else if kind == "paragraph" and prev in (none, "title", "heading", "subheading", "chapter", "scene_break", "quote", "text_left", "text_right") {
     // No indent on the first paragraph after a heading or break.
     block(above: 0.65em, below: 0pt, par(first-line-indent: 0pt, body))

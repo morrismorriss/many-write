@@ -31,6 +31,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     ("matter.typ", include_str!("templates/matter.typ")),
     ("document.typ", include_str!("templates/document.typ")),
     ("essay.typ", include_str!("templates/essay.typ")),
+    ("breaks.typ", include_str!("templates/breaks.typ")),
     ("bubbles.typ", include_str!("templates/bubbles.typ")),
     ("titlepage.typ", include_str!("templates/titlepage.typ")),
     ("zine.typ", include_str!("templates/zine.typ")),

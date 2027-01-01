@@ -560,3 +560,47 @@ fn emoji_print_from_the_bundled_face() {
     let text = lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
     assert!(text.contains("😀") && text.contains("☕") && text.contains("❤"), "{text:?}");
 }
+
+/// Every scene break style in every format that offers them, typeset and drawn.
+#[test]
+fn scene_breaks_look_as_chosen_on_the_page() {
+    let dir = std::env::temp_dir().join(format!("mw-breaks-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(dir.join("assets/mark.svg"), r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10"><rect width="40" height="10" fill="#123456"/></svg>"##).unwrap();
+    for (template, kind) in [("book", "scene_break"), ("article", "scene_break"), ("essay", "scene_break"), ("document", "divider")] {
+        let mut drawn = Vec::new();
+        for style in ["", "asterisks", "stars", "line", "hearts", "image"] {
+            let arg = match style {
+                "" => String::new(),
+                "image" => ", scene-break: \"image\", scene-break-image: \"/assets/mark.svg\"".to_string(),
+                s => format!(", scene-break: \"{s}\""),
+            };
+            let header = format!("#import \"/mw/{template}.typ\": *\n#show: conf.with(title: \"T\", title-page: false{arg})\n");
+            let (src, els) = build(&header, &[("paragraph", "Before.".into()), (kind, String::new()), ("paragraph", "After.".into())]);
+            let mut engine = Engine::new();
+            engine.set_root(Some(dir.clone()));
+            let report = engine.compile(&src, &els);
+            assert!(report.ok, "{template} {style}: {:?}", report.errors);
+            let text = engine.page_text(0).unwrap_or_default();
+            // No empty boxes: every mark is a drawn shape or a letter some bundled font has.
+            assert!(report.warnings.iter().all(|w| !w.message.contains("font")), "{template} {style}: {:?}", report.warnings);
+            let svg = engine.page_svg(0).unwrap();
+            match style {
+                "hearts" => assert!(text.contains('♥'), "{template}: {text}"),
+                "image" => assert!(svg.contains("<image"), "{template}"),
+                "stars" | "line" => assert!(!text.contains('*') && !text.contains('∗'), "{template} {style}: {text}"),
+                _ => {}
+            }
+            assert!(engine.pdf().unwrap().starts_with(b"%PDF"));
+            drawn.push(svg);
+        }
+        // The style nothing was chosen for is the one it always was: asterisks, or a document's full line.
+        assert_eq!(drawn[0] == drawn[1], template != "document", "{template}");
+        for i in 1..drawn.len() {
+            for j in i + 1..drawn.len() {
+                assert_ne!(drawn[i], drawn[j], "{template}: styles {i} and {j} look alike");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
