@@ -94,7 +94,7 @@ export function Workspace(p: Props) {
       const isRedo = (key === "z" && e.shiftKey) || key === "y";
       if (!isUndo && !isRedo) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select") || document.querySelector("[role=dialog]")) return;
+      if (target?.closest("input, textarea, select") || document.querySelector("[role=dialog], [role=alertdialog]")) return;
       e.preventDefault();
       e.stopPropagation();
       if (isUndo) void store.undo();

@@ -6,7 +6,7 @@ What's new in Many Write, newest version first.
 
 ### Fixed
 
-- The desktop app asks "are you sure?" again, and waits for your answer, before it moves something to the trash, deletes a theme, leaves production mode, or closes with changes that could not be saved. It used to go ahead without asking.
+- The desktop app asks "are you sure?" again, in a small popup that waits for your answer, before it moves something to the trash, deletes a theme, leaves production mode, or closes with changes that could not be saved. It used to go ahead without asking.
 
 ## [0.15.1] - 2027-01-01
 

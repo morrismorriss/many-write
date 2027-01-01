@@ -3,7 +3,8 @@ import { ProjectStore } from "./project/store";
 import { Welcome } from "./components/Welcome";
 import { Workspace } from "./components/Workspace";
 import { ThemeBuilder } from "./components/ThemeBuilder";
-import { appPaths, confirmFirst, isTauri, openWindow, pickFile, pickFolder } from "./lib/backend";
+import { confirmFirst } from "./components/Confirm";
+import { appPaths, isTauri, openWindow, pickFile, pickFolder } from "./lib/backend";
 import { loadEmojiFont } from "./lib/emojiFont";
 import { ImportDialog } from "./components/ImportDialog";
 import { ImportTemplateDialog } from "./components/ImportTemplateDialog";
@@ -82,7 +83,7 @@ export function App() {
   const leaveCurrent = async () => {
     if (!store) return true;
     await store.flushAll().catch(() => {});
-    if (store.isDirty() && !(await confirmFirst("Some changes could not be saved. Close this project anyway and lose them?"))) return false;
+    if (store.isDirty() && !(await confirmFirst({ title: "Close this project without saving?", detail: "Some changes could not be saved and will be lost.", yes: "Close anyway", danger: true }))) return false;
     await store.close().catch(() => {});
     return true;
   };
@@ -138,7 +139,7 @@ export function App() {
               /* reported below */
             }
             // A failed save or an unsettled outside edit: don't lose the typing without asking.
-            if (store.isDirty() && !(await confirmFirst("Some changes could not be saved. Close Many Write anyway and lose them?"))) event.preventDefault();
+            if (store.isDirty() && !(await confirmFirst({ title: "Close Many Write without saving?", detail: "Some changes could not be saved and will be lost.", yes: "Close anyway", danger: true }))) event.preventDefault();
           })
           .then((u) => {
             // The effect may have been cleaned up while the listener was being registered.
@@ -167,7 +168,7 @@ export function App() {
   };
 
   const deleteTheme = async (t: Theme) => {
-    if (!(await confirmFirst(`Delete the theme “${t.name}”?`))) return;
+    if (!(await confirmFirst({ title: `Delete the theme “${t.name}”?`, detail: "This can’t be undone.", yes: "Delete", danger: true }))) return;
     await deleteCustomTheme(t.id);
     setCustom(await loadCustomThemes());
     if (settings.theme === t.id) pickTheme(BUILT_IN_THEMES[0]);

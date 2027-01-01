@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectStore, RecentProject } from "../project/store";
-import { confirmFirst } from "../lib/backend";
+import { confirmFirst } from "./Confirm";
 import { readRecent } from "../project/store";
 import { calendarWeek, perDayToDeadline, wordsToday } from "../project/goals";
 import { REVISION_COLORS } from "../project/production";
@@ -236,7 +236,7 @@ export function ProductionMenu({ store, onLock, onReport }: ProductionProps) {
                 data-testid="unlock-pages"
                 onClick={() => {
                   setOpen(false);
-                  void confirmFirst("Leave production mode? Page numbers will flow freely again (A-pages disappear).").then((yes) => {
+                  void confirmFirst({ title: "Leave production mode?", detail: "Page numbers will flow freely again, and A-pages disappear.", yes: "Leave" }).then((yes) => {
                     if (yes) void store.unlockPages();
                   });
                 }}

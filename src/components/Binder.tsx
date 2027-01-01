@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ProjectStore } from "../project/store";
 import { chapterOf, inMatterFolder, roleOf, type BinderNode, type Role } from "../project/model";
 import { useStore } from "../lib/useStore";
-import { confirmFirst, pickFile } from "../lib/backend";
+import { pickFile } from "../lib/backend";
+import { confirmFirst } from "./Confirm";
 import { planImport } from "../project/importers";
 import { Popover } from "./Popover";
 import {
@@ -395,7 +396,7 @@ export function Binder({ store }: { store: ProjectStore }) {
                   // Items inside a folder that is also going are trashed with it.
                   const top = ids.filter((id) => !ids.some((o) => o !== id && isInside(o, id)));
                   void (async () => {
-                    if (!(await confirmFirst(`Move ${what} to the project's .trash folder?`))) return;
+                    if (!(await confirmFirst({ title: `Move ${what} to the trash?`, yes: "Move to trash", danger: true }))) return;
                     const run = async () => {
                       for (const id of top) await store.remove(id);
                     };

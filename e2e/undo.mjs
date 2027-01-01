@@ -33,8 +33,7 @@ const md = (rel) => path.join(root, rel);
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1480, height: 920 } });
 page.on("pageerror", (e) => console.log("PAGE ERROR", e.message));
-let sayNo = false;
-page.on("dialog", (d) => (sayNo ? d.dismiss() : d.accept()));
+page.on("dialog", (d) => d.accept());
 
 const editorText = () => page.getByTestId("editor").innerText();
 const undoBtn = page.getByTestId("undo");
@@ -91,12 +90,28 @@ await page.getByTestId("binder-Chapter 2").click();
 await page.getByTestId("editor").click();
 await page.keyboard.type("Delete me.", { delay: 5 });
 await sleep(1500);
-sayNo = true;
-await page.getByTestId("binder-Chapter 2").getByTitle("Move to trash").click();
-await page.waitForTimeout(500);
-ok((await page.getByTestId("binder-Chapter 2").count()) === 1, "answering no to the trash question keeps the chapter");
-sayNo = false;
-await page.getByTestId("binder-Chapter 2").getByTitle("Move to trash").click();
+const trashChapter = () => page.getByTestId("binder-Chapter 2").getByTitle("Move to trash").click();
+const question = page.getByTestId("confirm");
+for (const [how, no] of [
+  ["Cancel", () => page.getByTestId("confirm-no").click()],
+  ["Esc", () => page.keyboard.press("Escape")],
+  ["Enter, with Cancel in focus,", () => page.keyboard.press("Enter")],
+  ["a click outside", () => page.mouse.click(5, 5)],
+]) {
+  await trashChapter();
+  await question.waitFor();
+  ok(fs.existsSync(second), "nothing is deleted while the question is open");
+  await no();
+  await question.waitFor({ state: "detached" });
+  await sleep(300);
+  ok(fs.existsSync(second) && (await page.getByTestId("binder-Chapter 2").count()) === 1, `${how} keeps the chapter`);
+}
+await trashChapter();
+await question.waitFor();
+await page.keyboard.press("Control+z");
+await page.keyboard.type("x");
+await page.screenshot({ path: path.join(SHOTS, "confirm.png") });
+await page.getByTestId("confirm-yes").click();
 await sleep(1200);
 ok(!fs.existsSync(second), "the chapter's file is moved to .trash");
 ok((await page.getByTestId("binder-Chapter 2").count()) === 0, "the chapter leaves the binder");
