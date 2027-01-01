@@ -208,7 +208,7 @@ If the window is blank and you don't have NVIDIA graphics, try turning it on:
 WEBKIT_DISABLE_DMABUF_RENDERER=1 many-write
 ```
 
-With the AppImage, use its file name (such as `./Many.Write_0.15.0_amd64.AppImage`) instead of `many-write`.
+With the AppImage, use its file name (such as `./Many.Write_0.15.1_amd64.AppImage`) instead of `many-write`.
 
 ## Develop
 

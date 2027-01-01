@@ -4,10 +4,11 @@ What's new in Many Write, newest version first.
 
 ## [Unreleased]
 
+## [0.15.1] - 2027-01-01
+
 ### Added
 
 - A **Print** button above the preview, and **Print…** in the File menu.
-
 - Group chats: text messages in books, articles and documents can show who sent each one. Click **Name** beside a text (or press Shift+Tab in it). The next text keeps the same name.
 
 ### Changed
