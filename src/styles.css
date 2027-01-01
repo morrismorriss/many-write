@@ -398,6 +398,20 @@ kbd { font: 11px var(--ui-font); color: var(--muted); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .modal-head h2 { margin: 0; font-size: 18px; font-weight: 600; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+/* "Are you sure?" */
+.confirm-backdrop { z-index: 200; background: rgba(15, 15, 15, 0.25); }
+.confirm {
+  width: min(280px, 100%); display: flex; flex-direction: column; gap: 6px; padding: 18px 16px 16px;
+  background: var(--bg); color: var(--text); border-radius: 14px; box-shadow: var(--shadow); font-family: var(--ui-font); text-align: center;
+}
+.confirm p { margin: 0; overflow-wrap: anywhere; }
+.confirm-title { font-size: 14.5px; font-weight: 600; line-height: 1.4; }
+.confirm-detail { font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.confirm .btn { justify-content: center; border-radius: 8px; }
+.confirm p + .btn { margin-top: 8px; }
+.confirm .btn:focus-visible, .confirm.keys .btn:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.btn.danger { background: #d44c47; border-color: #d44c47; color: #fff; }
+.btn.danger:hover { background: #c4433e; }
 .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
 .field > span { font-size: 12.5px; color: var(--muted); font-weight: 500; }
 .field input, .field textarea, .path-row input {

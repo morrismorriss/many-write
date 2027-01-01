@@ -3,6 +3,7 @@ import type { ProjectStore } from "../project/store";
 import { chapterOf, inMatterFolder, roleOf, type BinderNode, type Role } from "../project/model";
 import { useStore } from "../lib/useStore";
 import { pickDone, pickFile } from "../lib/backend";
+import { confirmFirst } from "./Confirm";
 import { planImport } from "../project/importers";
 import { Popover } from "./Popover";
 import {
@@ -394,10 +395,10 @@ export function Binder({ store }: { store: ProjectStore }) {
                   e.stopPropagation();
                   const ids = targetsOf(node.id);
                   const what = ids.length > 1 ? `these ${ids.length} items` : `“${node.title}”`;
-                  if (!window.confirm(`Move ${what} to the project's .trash folder?`)) return;
                   // Items inside a folder that is also going are trashed with it.
                   const top = ids.filter((id) => !ids.some((o) => o !== id && isInside(o, id)));
                   void (async () => {
+                    if (!(await confirmFirst({ title: `Move ${what} to the trash?`, yes: "Move to trash", danger: true }))) return;
                     const run = async () => {
                       for (const id of top) await store.remove(id);
                     };
