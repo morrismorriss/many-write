@@ -1,5 +1,6 @@
 //! Hostile or damaged input must produce an error, never crash the app,
 //! and the config folder must not be escapable.
+use manywrite_core::access::Pick;
 use manywrite_core::Core;
 use serde_json::json;
 
@@ -19,6 +20,9 @@ fn damaged_pdfs_are_errors_not_crashes() {
     assert!(engine.compile("#set page(width: 3in, height: 3in)\nHello *world*.", &[]).ok);
     let pdf = engine.pdf().unwrap();
     let path = dir.join("x.pdf");
+    core.access().picked("main", Pick::Import, &path).unwrap();
+    std::fs::write(&path, &pdf).unwrap();
+    assert!(core.call("import.pdf", &json!({ "path": path })).is_ok(), "the undamaged file is read");
     let mut variants: Vec<Vec<u8>> = vec![b"%PDF-1.7\n garbage".to_vec(), vec![0xff; 4096], Vec::new()];
     for cut in (0..pdf.len()).step_by((pdf.len() / 40).max(1)) {
         variants.push(pdf[..cut].to_vec());

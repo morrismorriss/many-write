@@ -56,7 +56,10 @@ fs.writeFileSync(
   path.join(FIX, "Fountain Test.fountain"),
   `Title: The Fountain Test\nAuthor: Someone\n\nINT. OFFICE - DAY\n\nPapers everywhere.\n\nMARA\nWho did this?\n\nJON\n(shrugs)\nThe wind.\n\nEXT. STREET - DAY\n\nMARA\nWait!\n`,
 );
-let r = await api("export.docx", {
+// The fixtures are written by the core, which needs the folder approved for it like any export.
+let r = await api("host.pick", { pick: "exportFolder", path: FIX });
+ok(r.ok, "fixtures folder approved");
+r = await api("export.docx", {
   path: path.join(FIX, "Screenplay.docx"),
   doc: { title: "Screenplay", template: "screenplay", blocks: script.map(([kind, text]) => ({ kind, runs: [{ text }] })) },
 });

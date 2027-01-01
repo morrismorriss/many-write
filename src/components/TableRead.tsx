@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { call, join, pickFolder } from "../lib/backend";
+import { call, join, pickDone, pickFolder } from "../lib/backend";
 import { generateTypst } from "../formats/typst";
 import { castOf, HIGHLIGHTS, itemsForPlay, playsOf, tableReadFileName } from "../formats/tableread";
 import type { ProjectStore } from "../project/store";
@@ -33,7 +33,7 @@ export async function exportTableRead(store: ProjectStore) {
     root.render(<TableReadDialog store={store} onDone={done} />);
   });
   if (!choice) return;
-  const folder = await pickFolder("Save the table read PDFs in…", join(store.root, "exports"));
+  const folder = await pickFolder("exportFolder", "Save the table read PDFs in…", join(store.root, "exports"));
   if (!folder) return;
 
   const plays = playsOf(all);
@@ -54,6 +54,8 @@ export async function exportTableRead(store: ProjectStore) {
     store.toast(`Exported ${done} table read ${done === 1 ? "copy" : "copies"} to ${folder}.`);
   } catch (e) {
     store.toast(`Table read export stopped after ${done} of ${choice.names.length}: ${(e as Error).message}`, "error");
+  } finally {
+    void pickDone();
   }
 }
 

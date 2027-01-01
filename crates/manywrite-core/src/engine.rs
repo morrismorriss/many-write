@@ -4,6 +4,7 @@
 //! they always share fonts, templates and layout rules. Nothing here touches
 //! the network: fonts and templates are compiled into the binary.
 
+use crate::access::{resolve, Access};
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 use std::sync::OnceLock;
@@ -106,6 +107,8 @@ struct MwWorld {
     templates: Vec<Source>,
     /// The open project's folder, for images the writer has added.
     root: Option<std::path::PathBuf>,
+    /// What the writer has approved. Without it, only files really inside `root`.
+    access: Option<std::sync::Arc<Access>>,
     files: std::sync::Mutex<std::collections::HashMap<FileId, Bytes>>,
 }
 
@@ -119,6 +122,7 @@ impl MwWorld {
             main: Source::new(file_id("/main.typ"), String::new()),
             templates,
             root: None,
+            access: None,
             files: Default::default(),
         }
     }
@@ -162,6 +166,13 @@ impl World for MwWorld {
             return Err(FileError::AccessDenied);
         }
         let path = root.join(&rel);
+        let allowed = match &self.access {
+            Some(access) => access.read(&path).is_ok(),
+            None => matches!((resolve(&path), resolve(root)), (Ok(p), Ok(r)) if p.starts_with(&r)),
+        };
+        if !allowed {
+            return Err(FileError::AccessDenied);
+        }
         let data = std::fs::read(&path).map_err(|e| FileError::from_io(e, &path))?;
         let bytes = Bytes::new(data);
         self.files.lock().unwrap_or_else(|e| e.into_inner()).insert(id, bytes.clone());
@@ -294,6 +305,13 @@ impl Default for Engine {
 impl Engine {
     pub fn new() -> Self {
         Self { world: MwWorld::new(), doc: None }
+    }
+
+    /// An engine that only reads pictures the writer has approved.
+    pub fn with_access(access: std::sync::Arc<Access>) -> Self {
+        let mut engine = Self::new();
+        engine.world.access = Some(access);
+        engine
     }
 
     /// Compile `source` and check the result against the layout rules.

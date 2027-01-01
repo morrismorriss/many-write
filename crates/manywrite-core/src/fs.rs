@@ -111,9 +111,16 @@ pub fn write(
             .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
     }
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-    let tmp = path.with_file_name(format!(".{name}.mw-tmp"));
+    // Its own name each time, and always a new file: never written through a link left under that name.
+    static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_file_name(format!(".{name}.{}-{n}.mw-tmp", std::process::id()));
     {
-        let mut f = fs::File::create(&tmp)
+        let _ = fs::remove_file(&tmp);
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
             .map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
         f.write_all(content)
             .map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
@@ -132,6 +139,9 @@ pub struct Entry {
     /// Path relative to the walked root, with `/` separators.
     pub path: String,
     pub is_dir: bool,
+    /// A symbolic link: it may lead anywhere.
+    #[serde(skip)]
+    pub is_link: bool,
 }
 
 /// List everything under `root`, skipping hidden files and folders.
@@ -151,8 +161,9 @@ pub fn walk(root: &Path) -> Result<Vec<Entry>, String> {
                 .unwrap_or(&p)
                 .to_string_lossy()
                 .replace('\\', "/");
-            let is_dir = e.file_type()?.is_dir();
-            out.push(Entry { path: rel, is_dir });
+            let kind = e.file_type()?;
+            let is_dir = kind.is_dir();
+            out.push(Entry { path: rel, is_dir, is_link: kind.is_symlink() });
             if is_dir {
                 rec(root, &p, out)?;
             }
@@ -376,7 +387,20 @@ fn move_one(from: &Path, to: &Path) -> Result<(), String> {
         return Ok(());
     }
     fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
-        if fs::symlink_metadata(from)?.is_dir() {
+        let kind = fs::symlink_metadata(from)?.file_type();
+        if kind.is_symlink() {
+            // The link itself, never a copy of what it leads to.
+            let target = fs::read_link(from)?;
+            #[cfg(unix)]
+            return std::os::unix::fs::symlink(target, to);
+            #[cfg(windows)]
+            return if from.is_dir() {
+                std::os::windows::fs::symlink_dir(target, to)
+            } else {
+                std::os::windows::fs::symlink_file(target, to)
+            };
+        }
+        if kind.is_dir() {
             fs::create_dir_all(to)?;
             for e in fs::read_dir(from)? {
                 let e = e?;

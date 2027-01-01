@@ -51,7 +51,7 @@ Needs Node 22+, stable Rust and, on Linux, the [Tauri system libraries](https://
 | Build the desktop program | `cargo build -p many-write` |
 | Build installers | `npm run tauri build` |
 
-End-to-end tests need `npm run dev` running and Playwright (`npm install --no-save playwright`). Run each
+End-to-end tests need `MW_APPROVED=/tmp/mw-e2e npm run dev` running, `MW_E2E_DIR=/tmp/mw-e2e` set for the tests, and Playwright (`npm install --no-save playwright`). Run each
 file on its own, e.g. `node e2e/smoke.mjs`; `.github/workflows/ci.yml` has the full list. `npm run e2e` runs
 only the smoke test.
 

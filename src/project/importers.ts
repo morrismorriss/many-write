@@ -2,7 +2,7 @@
 // only read. Word, PDF and RTF are parsed by the core; Final Draft and
 // Fountain here.
 
-import { call, fsApi, join } from "../lib/backend";
+import { call, fsApi, join, permit } from "../lib/backend";
 import { blockText, looksLikeCue, parseScript, serializeDoc, adaptScriptTypes, type Block, type Run } from "../formats/markdown";
 import { TEMPLATES, type TemplateId } from "../formats/templates";
 import { desiredName, emptyProject, newId, projectFolderName, rootOf, serializeProject, slugify, type BinderNode, type Role } from "./model";
@@ -445,6 +445,7 @@ export function blocksFor(blocks: Block[], template: TemplateId): Block[] {
 export async function createFromImport(location: string, plan: ImportPlan, template: TemplateId, author: string): Promise<string> {
   const t = TEMPLATES[template];
   const root = join(location, projectFolderName(plan.title, "Imported"));
+  await permit("create", root);
   if (await fsApi.exists(join(root, "project.json"))) throw new Error(`There is already a project in ${root}.`);
   if ((await fsApi.walk(root)).length) throw new Error(`There is already a folder with files in it at ${root}. Move or rename it, then import again.`);
   const data = emptyProject(plan.title, template, author, t.titlePageDefault);

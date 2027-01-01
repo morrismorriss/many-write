@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fsApi, join, normalize, pickFolder } from "../lib/backend";
+import { fsApi, join, normalize, permit, pickFolder } from "../lib/backend";
 import { ESSAY_STYLES, TEMPLATE_ORDER, TEMPLATES, type EssayStyle, type TemplateId } from "../formats/templates";
 import { ZINE_LAYOUT_ORDER, ZINE_LAYOUTS, type ZineLayout } from "../formats/zine";
 import { createProject, defaultProjectsFolder, forgetRecent, isInside, readRecent, relocateRecent, type RecentProject } from "../project/store";
@@ -48,11 +48,18 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport, onI
     });
   }, [projectsFolder]);
 
+  /** A dialog's choice, or null if it was cancelled or could not be used. */
+  const chosen = (choice: Promise<string | null>) =>
+    choice.catch((e) => {
+      setErr((e as Error).message);
+      return null;
+    });
+
   /** Choose a new projects folder; if the current one has projects in it, ask whether to move them. */
   const changeFolder = async () => {
     setErr(null);
     setNotice(null);
-    const to = await pickFolder("Choose the folder for your projects", folder);
+    const to = await chosen(pickFolder("projectsFolder", "Choose the folder for your projects", folder));
     if (!to || normalize(to) === normalize(folder)) return;
     if (isInside(to, folder)) {
       setErr(`${to} is inside ${folder}. Choose a folder outside it.`);
@@ -94,7 +101,7 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport, onI
     setErr(null);
     setNotice(null);
     const parent = normalize(r.root).replace(/\/[^/]*$/, "");
-    const dest = await pickFolder(`Move “${r.title}” to…`, parent);
+    const dest = await chosen(pickFolder("moveTo", `Move “${r.title}” to…`, parent));
     if (!dest) return;
     const to = join(dest, baseName(r.root));
     if (normalize(to) === normalize(r.root)) return;
@@ -125,8 +132,25 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport, onI
     }
   };
 
+  const chooseLocation = async () => {
+    const p = await chosen(pickFolder("saveIn", "Choose where to save", location));
+    if (p) setLocation(p);
+  };
+
+  /** Use the "Save in" folder for every new project. A typed folder needs the writer's approval first. */
+  const makeDefault = async () => {
+    setErr(null);
+    try {
+      const to = normalize(location);
+      await permit("projectsFolder", to);
+      onProjectsFolder(to);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+
   const open = async () => {
-    const p = await pickFolder("Open a project folder", location);
+    const p = await chosen(pickFolder("project", "Open a project folder", location));
     if (p) onOpen(p);
   };
 
@@ -294,13 +318,13 @@ export function Welcome({ onOpen, error, startNew, onOpenDocument, onImport, onI
               <span>Save in</span>
               <div className="path-row">
                 <input value={location} onChange={(e) => setLocation(e.target.value)} data-testid="new-location" />
-                <button className="btn" onClick={() => void pickFolder("Choose where to save", location).then((p) => p && setLocation(p))}>
+                <button className="btn" onClick={() => void chooseLocation()}>
                   Choose…
                 </button>
               </div>
             </label>
             {location && normalize(location) !== normalize(folder) && (
-              <button className="link-button small-text" onClick={() => onProjectsFolder(normalize(location))} data-testid="make-default-folder">
+              <button className="link-button small-text" onClick={() => void makeDefault()} data-testid="make-default-folder">
                 Always save new projects here
               </button>
             )}
