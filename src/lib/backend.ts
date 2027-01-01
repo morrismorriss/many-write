@@ -40,6 +40,8 @@ export const fsApi = {
     call<{ hash: string }>("fs.write", { path, content, expectedHash, force }),
   hashes: (paths: string[]) => call<(string | null)[]>("fs.hashes", { paths }),
   exists: (path: string) => call<boolean>("fs.exists", { path }),
+  /** What already has this name, even if only the capitals differ, or null if it is free. */
+  taken: (path: string) => call<string | null>("fs.taken", { path }),
   walk: (path: string) => call<{ path: string; isDir: boolean }[]>("fs.walk", { path }),
   mkdir: (path: string) => call<null>("fs.mkdir", { path }),
   rename: (from: string, to: string) => call<null>("fs.rename", { from, to }),

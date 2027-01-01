@@ -23,7 +23,7 @@ await breakable("editor/EditorPane.tsx", "editor", "EditorPane");
 await breakable("components/Workspace.tsx", "app", "Workspace");
 
 const setBroken = (name) => page.evaluate((n) => void (window.broken = n), name);
-const scene = (root) => read(root, "manuscript/01-scene-1.md");
+const scene = (root) => read(root, "manuscript/01-act-one/01-scene-1.md");
 const root = await create(page, "stage-play", "Crash Test");
 await page.getByTestId("doc-title").waitFor();
 await type("Scene one");

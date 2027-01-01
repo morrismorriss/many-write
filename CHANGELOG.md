@@ -6,6 +6,7 @@ What's new in Many Write, newest version first.
 
 ### Added
 
+- **New from template…** asks for a project name before anything is made. It starts with the template's name, and says so if a name can't be used or is already taken.
 - If part of the window stops working, the rest keeps going. Many Write saves what you typed first, then tells you what happened and whether everything is saved. You can try again, go back to your projects, or copy the error details to report the problem. The details hold none of your writing and no folder names, and nothing is sent anywhere.
 
 ### Fixed

@@ -160,6 +160,11 @@ impl Core {
                 self.access.look(&path)?;
                 Ok(json!(path.exists()))
             }
+            "fs.taken" => {
+                let path = path_arg(args, "path")?;
+                self.access.look(&path)?;
+                Ok(json!(fs::taken(&path)))
+            }
             "fs.walk" => {
                 let root = self.readable(args, "path")?;
                 let mut entries = fs::walk(&root)?;

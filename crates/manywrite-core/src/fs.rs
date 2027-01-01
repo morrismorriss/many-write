@@ -187,6 +187,22 @@ pub struct ProjectFileInput {
     pub content: String,
 }
 
+/// What already has the name `path` would get, also when only the capitals differ: Mac and
+/// Windows treat those as one file, so a project made on Linux must not rely on them.
+pub fn taken(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_string_lossy().to_lowercase();
+    if let Some(found) = fs::read_dir(path.parent()?)
+        .ok()?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .find(|n| n.to_lowercase() == name)
+    {
+        return Some(found);
+    }
+    // Accents can be stored in two ways; the disk itself knows both.
+    path.exists().then(|| path.file_name().unwrap_or_default().to_string_lossy().into_owned())
+}
+
 /// Create a new project folder without ever replacing an existing path.
 pub fn create_project(
     root: &Path,
@@ -235,6 +251,9 @@ pub fn create_project(
         if !names.insert(file.path.to_lowercase()) {
             return Err(format!("Duplicate project path: {}", file.path));
         }
+    }
+    if let Some(name) = taken(root) {
+        return Err(format!("Could not create new project folder: there is already a “{name}” here. Choose another name."));
     }
     fs::create_dir(root).map_err(|e| {
         format!(
@@ -506,6 +525,20 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("Could not create new project folder"));
         assert_eq!(fs::read_to_string(root.join("project.json")).unwrap(), "original");
+    }
+
+    #[test]
+    fn a_name_that_differs_only_in_capitals_is_taken() {
+        let d = tmp("taken");
+        fs::create_dir_all(d.join("Night Garden")).unwrap();
+        fs::write(d.join("Night Garden/note.md"), "keep").unwrap();
+        assert_eq!(taken(&d.join("night garden")).as_deref(), Some("Night Garden"));
+        assert_eq!(taken(&d.join("Night Gardens")), None);
+        assert_eq!(taken(&d.join("No such folder/Night Garden")), None);
+        let error = create_project(&d.join("NIGHT GARDEN"), &[], &[]).unwrap_err();
+        assert!(error.contains("already a “Night Garden”"), "{error}");
+        assert_eq!(fs::read_to_string(d.join("Night Garden/note.md")).unwrap(), "keep");
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
     }
 
     #[test]

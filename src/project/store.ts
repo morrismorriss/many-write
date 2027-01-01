@@ -1565,18 +1565,25 @@ export class ProjectStore {
       this.saveTimers.delete(id);
       this.setFromDisk(id, d.text, d.hash);
     }
-    try {
+    const onDisk = async () => {
       await this.flushAll();
-    } catch {
-      whole = false;
+      if (this.isDirty() || this.conflict) return false;
+      const files = [
+        ...[...this.docs].map(([id, d]) => [this.missing.has(id) ? null : this.pathOf(id), d.hash] as const),
+        ...[...this.notes].map(([id, n]) => [this.notesPath(id), n.hash] as const),
+      ].filter((f): f is readonly [string, string] => !!f[0] && !!f[1]);
+      const hashes = await fsApi.hashes(files.map(([path]) => path));
+      return files.every(([, hash], i) => hashes[i] === hash);
+    };
+    // Only part of the window stopped, so the writer may still be typing: look again after the newest words.
+    const typed = () => [...this.docs.values()].map((d) => d.rev).join() + [...this.notes.values()].map((n) => n.text).join("\n");
+    for (let n = 0; n < 20; n++) {
+      const before = typed();
+      if (await onDisk().catch(() => false)) return whole;
+      if (n && before === typed()) return false; // nothing new: it is the saving that fails
+      await new Promise((r) => window.setTimeout(r, 100));
     }
-    if (!whole || this.isDirty() || this.conflict) return false;
-    const files = [
-      ...[...this.docs].map(([id, d]) => [this.missing.has(id) ? null : this.pathOf(id), d.hash] as const),
-      ...[...this.notes].map(([id, n]) => [this.notesPath(id), n.hash] as const),
-    ].filter((f): f is readonly [string, string] => !!f[0] && !!f[1]);
-    const onDisk = await fsApi.hashes(files.map(([path]) => path)).catch(() => []);
-    return files.every(([, hash], i) => onDisk[i] === hash);
+    return false;
   }
 
   /** Every title, name and word in the open project, so error details can leave them all out. */

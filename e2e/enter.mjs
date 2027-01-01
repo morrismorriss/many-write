@@ -5,7 +5,11 @@ import fs from "node:fs";
 import { DIR, URL, create, finish, ok, open, sleep, writeTemplate } from "./helpers.mjs";
 
 const { page, answer, type, pill } = await open();
-const press = (key) => page.keyboard.press(key);
+/** The editor learns where the browser moved the cursor a moment later, so give it that moment. */
+const press = async (key) => {
+  await page.keyboard.press(key);
+  if (/^(Arrow|Home|End)/.test(key)) await sleep(60);
+};
 /** The lines in the editor as [type, text]. */
 const lines = () => page.$$eval('[data-testid="editor"] p.el', (ps) => ps.map((p) => [p.dataset.type, p.textContent]));
 
