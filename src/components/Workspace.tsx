@@ -32,8 +32,6 @@ interface Props {
   onNewProject: () => void;
   onOpenFolder: () => void;
   onOpenProject: (root: string) => void;
-  onNewDocument: () => void;
-  onOpenDocument: () => void;
   onImport: () => void;
   onImportTemplate: () => void;
   onNewWindow: () => void;
@@ -181,8 +179,6 @@ export function Workspace(p: Props) {
           <div className="topbar-left">
             <FileMenu
               onNew={p.onNewProject}
-              onNewDocument={p.onNewDocument}
-              onOpenDocument={p.onOpenDocument}
               onImport={p.onImport}
               onImportTemplate={p.onImportTemplate}
               onNewWindow={p.onNewWindow}

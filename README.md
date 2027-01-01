@@ -126,7 +126,7 @@ On the page, and in DOCX and EPUB exports, simultaneous dialogue sits in a share
 
 ## Open and import
 
-- **Open document…** edits a single `.md`, `.txt` or `.fountain` file in place, with the preview and exports, without creating a project. Plain files open in the **Document** format: headings, paragraphs, lists, to-dos, quotes and callouts, typeset as a clean page.
+- **Open document…**, on the start screen, edits a single `.md`, `.txt` or `.fountain` file in place, with the preview and exports, without creating a project. Plain files open in the **Document** format: headings, paragraphs, lists, to-dos, quotes and callouts, typeset as a clean page.
 - **Import…** creates a new project from:
 
 | From | What comes across |
