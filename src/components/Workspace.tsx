@@ -10,11 +10,13 @@ import { exportProject, ProjectSettingsDialog, ThemeMenu } from "./Menus";
 import { exportTableRead } from "./TableRead";
 import { openProductionReport } from "./ProductionReport";
 import { FileMenu, FindBar, GoalsWidget, Pomodoro, ProductionMenu, type FindScope } from "./Widgets";
-import { ChevronLeft, ChevronRight, FileIcon, FolderIcon, Search, Warning } from "./icons";
+import { ChevronLeft, ChevronRight, FileIcon, FolderIcon, RedoIcon, Search, UndoIcon, Warning } from "./icons";
 import type { AppSettings, Theme } from "../themes/themes";
 import { roleOf, type BinderNode } from "../project/model";
 import { blockText } from "../formats/markdown";
 import type { Match } from "../formats/search";
+
+const MOD_KEY = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
 interface Props {
   store: ProjectStore;
@@ -76,6 +78,26 @@ export function Workspace(p: Props) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [settings.binderOpen, settings.previewOpen, setSettings, store]);
+
+  // Undo/redo work wherever you are in the workspace, including the editors.
+  // Plain text fields keep their own undo; dialogs are left alone.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.isComposing) return;
+      const key = e.key.toLowerCase();
+      const isUndo = key === "z" && !e.shiftKey;
+      const isRedo = (key === "z" && e.shiftKey) || key === "y";
+      if (!isUndo && !isRedo) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select") || document.querySelector("[role=dialog]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (isUndo) void store.undo();
+      else void store.redo();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [store]);
 
   // Resize the preview by dragging its edge.
   useEffect(() => {
@@ -186,6 +208,26 @@ export function Workspace(p: Props) {
             </div>
           </div>
           <div className="topbar-right">
+            <button
+              className="icon-btn"
+              onClick={() => void store.undo()}
+              disabled={!store.canUndo}
+              title={store.canUndo ? `Undo ${store.undoLabel} (${MOD_KEY}Z)` : `Nothing to undo (${MOD_KEY}Z)`}
+              aria-label="Undo"
+              data-testid="undo"
+            >
+              <UndoIcon />
+            </button>
+            <button
+              className="icon-btn"
+              onClick={() => void store.redo()}
+              disabled={!store.canRedo}
+              title={store.canRedo ? `Redo ${store.redoLabel} (${MOD_KEY}⇧Z)` : `Nothing to redo (${MOD_KEY}⇧Z)`}
+              aria-label="Redo"
+              data-testid="redo"
+            >
+              <RedoIcon />
+            </button>
             <span className={`save-status ${store.saveStatus}`} data-testid="save-status">
               {store.saveStatus === "saving" ? "Saving…" : store.saveStatus === "error" ? "Not saved" : store.isDirty() ? "Edited" : "Saved"}
             </span>

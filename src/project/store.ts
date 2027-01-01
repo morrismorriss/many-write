@@ -62,10 +62,34 @@ import { computeAnchors, contextKey, editedPages, flatten, hashKey, letterFor, l
 import { emptyGoals, GOALS_FILE, observe, resetToday, type Goals } from "./goals";
 import { wordCount } from "../formats/exporters";
 import type { GenOptions } from "../formats/typst";
+import {
+  HISTORY_LIMIT,
+  shouldMerge,
+  topAffected,
+  treeInfo,
+  trashRootFor,
+  type ContentState,
+  type DocSnapshot,
+  type HistoryEntry,
+  type ProjectSnapshot,
+} from "./history";
 
 export const AUTOSAVE_MS = 1000;
 const POLL_MS = 2000;
+/** A pause this long ends one undoable typing burst. */
+const TYPING_GAP_MS = 800;
 const TEXT_EXT = /\.(md|markdown|txt|fountain)$/i;
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+type HistoryMode = "coalesce" | "step" | "off";
+interface CaptureOptions {
+  /** Documents whose content the snapshot must be able to roll back. */
+  docs?: string[];
+  /** Documents inside these items (the item itself too) are captured. */
+  subtree?: string[];
+  /** Everything currently loaded (used when an action can touch any document). */
+  allDocs?: boolean;
+}
 
 export interface DocState {
   /** Markdown as last read from or written to disk. */
@@ -259,6 +283,18 @@ export class ProjectStore {
   goals: Goals = emptyGoals();
   private goalsTimer: number | undefined;
 
+  /** Undo/redo steps for this session, oldest first. */
+  private history: HistoryEntry[] = [];
+  private redoHistory: HistoryEntry[] = [];
+  /** Binder paths whose files are known to sit in the project's .trash folder. */
+  private knownTrash = new Map<string, string>();
+  private pendingContent: Extract<HistoryEntry, { kind: "content" }> | null = null;
+  private pendingTimer: number | undefined;
+  private groupDepth = 0;
+  private stageSeq = 0;
+  private groupLabel: string | null = null;
+  private groupBefore: ProjectSnapshot | null = null;
+
   private listeners = new Set<Listener>();
   private queue: Promise<unknown> = Promise.resolve();
   private saveTimers = new Map<string, number>();
@@ -332,6 +368,7 @@ export class ProjectStore {
   async close() {
     await this.flushAll();
     this.closed = true;
+    this.clearHistory();
     if (this.pollTimer) window.clearInterval(this.pollTimer);
     this.listeners.clear();
   }
@@ -365,6 +402,402 @@ export class ProjectStore {
     this.queue = run.catch(() => {});
     return run;
   }
+
+  // -------------------------------------------------------------- history
+
+  get canUndo(): boolean {
+    return this.history.length > 0 || this.pendingContent !== null;
+  }
+
+  get canRedo(): boolean {
+    return this.redoHistory.length > 0;
+  }
+
+  /** The action the Undo button would take, for its tooltip. */
+  get undoLabel(): string | null {
+    return this.pendingContent?.label ?? this.history[this.history.length - 1]?.label ?? null;
+  }
+
+  get redoLabel(): string | null {
+    return this.redoHistory[this.redoHistory.length - 1]?.label ?? null;
+  }
+
+  /** Forget undo/redo: the files changed under us, or the project is closing. */
+  clearHistory() {
+    this.history = [];
+    this.redoHistory = [];
+    this.pendingContent = null;
+    if (this.pendingTimer !== undefined) window.clearTimeout(this.pendingTimer);
+    this.pendingTimer = undefined;
+    this.groupDepth = 0;
+    this.groupLabel = null;
+    this.groupBefore = null;
+  }
+
+  private trimHistory() {
+    if (this.history.length > HISTORY_LIMIT) this.history.splice(0, this.history.length - HISTORY_LIMIT);
+  }
+
+  private captureContent(id: string, field: "doc" | "notes"): ContentState {
+    if (field === "notes") return { notesText: this.notes.get(id)?.text ?? "" };
+    const d = this.docs.get(id);
+    if (!d) return {};
+    // Blocks are replaced (never mutated in place) on every edit, so the array itself can be kept.
+    return { blocks: d.blocks, notes: d.notes ? clone(d.notes) : undefined };
+  }
+
+  private captureSnapshot(opts: CaptureOptions = {}): ProjectSnapshot {
+    const ids = new Set<string>(opts.allDocs ? [...this.docs.keys()] : []);
+    for (const id of opts.docs ?? []) ids.add(id);
+    for (const id of opts.subtree ?? []) {
+      const node = this.node(id);
+      if (!node) continue;
+      if (node.kind === "doc") ids.add(node.id);
+      walkNodes(node.children ?? [], (n) => {
+        if (n.kind === "doc") ids.add(n.id);
+      });
+    }
+    const docs = new Map<string, DocSnapshot>();
+    for (const id of ids) {
+      const d = this.docs.get(id);
+      if (!d) continue;
+      docs.set(id, { blocks: clone(d.blocks), notes: d.notes ? clone(d.notes) : undefined, text: d.text, hash: d.hash });
+    }
+    const notes = new Map<string, string>();
+    for (const [id, note] of this.notes) notes.set(id, note.text);
+    return { data: clone(this.data), docs, notes, selectedId: this.selectedId, trash: new Map(this.knownTrash) };
+  }
+
+  /** Record one structural change. Called just before the change is made. */
+  private recordProject(label: string, opts: CaptureOptions = {}) {
+    if (this.groupDepth > 0) return;
+    this.closePending();
+    this.history.push({ kind: "project", label, before: this.captureSnapshot(opts), time: Date.now() });
+    this.trimHistory();
+    this.redoHistory = [];
+    this.emit();
+  }
+
+  /** Push a completed content change (find & replace, adding or deleting a note). */
+  private pushContentStep(id: string, field: "doc" | "notes", label: string, before: ContentState) {
+    if (this.groupDepth > 0) return;
+    this.closePending();
+    this.history.push({ kind: "content", field, docId: id, label, before, after: this.captureContent(id, field), time: Date.now() });
+    this.trimHistory();
+    this.redoHistory = [];
+    this.emit();
+  }
+
+  /** Called after a per-keystroke change, merging it into the open typing burst. */
+  private recordTyping(id: string, field: "doc" | "notes", before: ContentState, step = false) {
+    if (this.groupDepth > 0) return;
+    const now = Date.now();
+    const after = this.captureContent(id, field);
+    const title = this.node(id)?.title ?? "a document";
+    if (step) {
+      this.closePending();
+      this.history.push({ kind: "content", field, docId: id, label: `Edit “${title}”`, before, after, time: now });
+      this.trimHistory();
+      this.redoHistory = [];
+      this.emit();
+      return;
+    }
+    if (shouldMerge(this.pendingContent, id, field, now, TYPING_GAP_MS)) {
+      this.pendingContent!.after = after;
+      this.pendingContent!.time = now;
+    } else {
+      this.closePending();
+      const label = field === "notes" ? `Edit the notes for “${title}”` : `Type in “${title}”`;
+      this.pendingContent = { kind: "content", field, docId: id, label, before, after, time: now };
+    }
+    this.redoHistory = [];
+    this.restartPendingTimer();
+  }
+
+  private restartPendingTimer() {
+    if (this.pendingTimer !== undefined) window.clearTimeout(this.pendingTimer);
+    this.pendingTimer = window.setTimeout(() => {
+      this.pendingTimer = undefined;
+      this.closePending();
+      this.emit();
+    }, TYPING_GAP_MS);
+  }
+
+  private closePending() {
+    if (this.pendingTimer !== undefined) window.clearTimeout(this.pendingTimer);
+    this.pendingTimer = undefined;
+    const entry = this.pendingContent;
+    this.pendingContent = null;
+    if (!entry) return;
+    this.history.push(entry);
+    this.trimHistory();
+  }
+
+  /**
+   * Run several store actions as one undo step. The snapshot is taken now, so
+   * callers pass the items they are about to change.
+   */
+  async groupHistory<T>(label: string, opts: CaptureOptions, fn: () => Promise<T> | T): Promise<T> {
+    if (this.groupDepth === 0) {
+      if (opts.allDocs) await this.loadAllDocs();
+      this.closePending();
+      this.groupLabel = label;
+      this.groupBefore = this.captureSnapshot(opts);
+      this.redoHistory = [];
+    }
+    this.groupDepth++;
+    try {
+      return await fn();
+    } finally {
+      this.groupDepth--;
+      if (this.groupDepth === 0) {
+        const before = this.groupBefore;
+        const labelNow = this.groupLabel;
+        this.groupBefore = null;
+        this.groupLabel = null;
+        if (before && labelNow) {
+          this.history.push({ kind: "project", label: labelNow, before, time: Date.now() });
+          this.trimHistory();
+          this.redoHistory = [];
+          this.emit();
+        }
+      }
+    }
+  }
+
+  undo() {
+    return this.enqueue(async () => {
+      this.closePending();
+      const entry = this.history.pop();
+      if (!entry) return;
+      if (entry.kind === "content") {
+        const current = this.captureContent(entry.docId, entry.field);
+        this.applyContent(entry.docId, entry.field, entry.before);
+        this.redoHistory.push({ ...entry, before: entry.before, after: current, time: Date.now() });
+      } else {
+        const source = this.captureSnapshot({ docs: this.docsFor(entry) });
+        await this.restoreProject(entry.before, source);
+        const after = this.captureSnapshot({ docs: this.docsFor(entry) });
+        const target = { ...source, trash: new Map([...source.trash, ...after.trash]) };
+        this.redoHistory.push({ kind: "project", label: entry.label, before: after, after: target, time: Date.now() });
+      }
+      this.toast(`Undid: ${entry.label}`);
+      this.emit();
+    });
+  }
+
+  redo() {
+    return this.enqueue(async () => {
+      this.closePending();
+      const entry = this.redoHistory.pop();
+      if (!entry || entry.kind === "content") {
+        if (entry) {
+          const current = this.captureContent(entry.docId, entry.field);
+          this.applyContent(entry.docId, entry.field, entry.after!);
+          this.history.push({ ...entry, before: current, after: entry.after, time: Date.now() });
+          this.toast(`Redid: ${entry.label}`);
+          this.emit();
+        }
+        return;
+      }
+      const target = entry.after!;
+      const source = this.captureSnapshot({ docs: this.docsFor(entry) });
+      await this.restoreProject(target, source);
+      const after = this.captureSnapshot({ docs: this.docsFor(entry) });
+      const inverse = { ...source, trash: new Map([...source.trash, ...after.trash]) };
+      this.history.push({ kind: "project", label: entry.label, before: inverse, after: target, time: Date.now() });
+      this.toast(`Redid: ${entry.label}`);
+      this.emit();
+    });
+  }
+
+  /** Documents whose content a project entry may need to roll back. */
+  private docsFor(entry: Extract<HistoryEntry, { kind: "project" }>): string[] {
+    const ids = new Set<string>(entry.before.docs.keys());
+    for (const id of entry.after?.docs.keys() ?? []) ids.add(id);
+    return [...ids];
+  }
+
+  private applyContent(id: string, field: "doc" | "notes", state: ContentState) {
+    if (field === "notes") {
+      const text = state.notesText ?? "";
+      const cur = this.notes.get(id) ?? { text: "", hash: null, dirty: false };
+      this.notes.set(id, { ...cur, text, dirty: true });
+      window.clearTimeout(this.noteTimers.get(id));
+      this.noteTimers.set(id, window.setTimeout(() => void this.flushNotes(id), AUTOSAVE_MS));
+      this.emit();
+      return;
+    }
+    const d = this.docs.get(id);
+    if (!d) return;
+    if (state.blocks) {
+      d.blocks = clone(state.blocks);
+      // No notes in the captured state means the document had none then.
+      if (state.notes) d.notes = clone(state.notes);
+      else delete d.notes;
+    }
+    d.rev++;
+    d.externalRev++;
+    this.scheduleSave(id);
+    this.scheduleArchive();
+    this.emit();
+  }
+
+  /** Move a file or folder into .trash under a name that cannot collide. */
+  private async stageAway(abs: string): Promise<string> {
+    await fsApi.mkdir(this.abs(".trash"));
+    const dest = join(this.root, ".trash", `undo-${Date.now()}-${this.stageSeq++}-${abs.split("/").pop()}`);
+    await fsApi.move(abs, dest);
+    return dest;
+  }
+
+  /**
+   * Put the project back to a snapshot: restore the binder, move files back out
+   * of the .trash folder, and rebuild the paths the snapshot expects. Files that
+   * vanished are moved aside first, so renamed and renumbered files cannot collide.
+   */
+  private async restoreProject(target: ProjectSnapshot, source: ProjectSnapshot) {
+    const beforeTree = treeInfo(this.data);
+    const beforeById = new Map(beforeTree.map((n) => [n.id, n]));
+    const afterData = clone(target.data);
+    const afterTree = treeInfo(afterData);
+    const afterById = new Map(afterTree.map((n) => [n.id, n]));
+    const { moved, removed } = topAffected(beforeTree, afterTree);
+
+    // Make room: everything that moves or goes away leaves its old path first.
+    const staged = new Map<string, string>();
+    const trashed = new Map<string, string>();
+    for (const id of [...moved, ...removed]) {
+      const node = beforeById.get(id);
+      if (!node) continue;
+      const abs = this.abs(node.rel);
+      if (!(await fsApi.exists(abs))) continue;
+      try {
+        const dest = await this.stageAway(abs);
+        if (removed.includes(id)) trashed.set(node.rel, dest);
+        else staged.set(node.rel, dest);
+      } catch (e) {
+        this.toast(`Could not move “${node.rel}” aside for undo: ${(e as Error).message}`, "warn");
+      }
+    }
+
+    this.data = afterData;
+
+    const sourceFor = async (id: string, rel: string): Promise<string | null> => {
+      const old = beforeById.get(id)?.rel;
+      const candidates: string[] = [];
+      if (old) {
+        for (const [rootRel, abs] of staged) if (old === rootRel || old.startsWith(rootRel + "/")) candidates.push(abs + old.slice(rootRel.length));
+        const fromTrash = trashRootFor(old, source.trash);
+        if (fromTrash) candidates.push(fromTrash.abs + old.slice(fromTrash.rel.length));
+        candidates.push(this.abs(old));
+        const parentRel = afterById.get(afterById.get(id)!.parentId ?? "")?.rel;
+        const base = old.split("/").pop();
+        if (parentRel && base) candidates.push(this.abs(`${parentRel}/${base}`));
+        // A child that stays inside its folder while the folder itself moves.
+        const oldParentAfter = beforeById.get(id)?.parentId ? afterById.get(beforeById.get(id)!.parentId!)?.rel : undefined;
+        if (oldParentAfter && base) candidates.push(this.abs(`${oldParentAfter}/${base}`));
+      } else {
+        const fromTrash = trashRootFor(rel, source.trash);
+        if (fromTrash) candidates.push(fromTrash.abs + rel.slice(fromTrash.rel.length));
+        const parentRel = afterById.get(afterById.get(id)!.parentId ?? "")?.rel;
+        const base = rel.split("/").pop();
+        if (parentRel && base) candidates.push(this.abs(`${parentRel}/${base}`));
+      }
+      for (const candidate of candidates) if (await fsApi.exists(candidate)) return candidate;
+      return null;
+    };
+
+    const ensure = async (id: string) => {
+      const node = this.node(id);
+      const rel = afterById.get(id)?.rel;
+      if (!node || !rel) return;
+      const abs = this.abs(rel);
+      if (!(await fsApi.exists(abs))) {
+        const from = await sourceFor(id, rel);
+        if (from) {
+          try {
+            await fsApi.move(from, abs);
+          } catch (e) {
+            this.toast(`Could not put “${node.title}” back: ${(e as Error).message}`, "warn");
+          }
+        } else if (node.kind === "folder") {
+          await fsApi.mkdir(abs);
+        } else if (!this.missing.has(id)) {
+          const text = target.docs.get(id)?.text;
+          if (text !== undefined) {
+            await fsApi.write(abs, text, null, true);
+          } else {
+            this.toast(`“${node.title}” could not be found in the project's .trash folder.`, "warn");
+          }
+        }
+      }
+    };
+
+    for (const node of afterTree) await ensure(node.id);
+
+    // Notes files are kept in notes/, outside the binder folders, and were trashed separately.
+    for (const [rel, abs] of source.trash) {
+      if (!rel.startsWith("notes/")) continue;
+      let wanted = false;
+      walkNodes(afterData.binder, (n) => {
+        if (n.notes === rel) wanted = true;
+      });
+      const dest = this.abs(rel);
+      if (!wanted || (await fsApi.exists(dest))) continue;
+      await fsApi.move(abs, dest).catch((e) => this.toast(`Could not restore the notes: ${(e as Error).message}`, "warn"));
+    }
+
+    // Documents and notes the snapshot holds go back to their old text.
+    const afterIds = new Set(afterTree.map((n) => n.id));
+    for (const id of [...this.docs.keys()]) if (!afterIds.has(id)) this.docs.delete(id);
+    for (const id of [...this.notes.keys()]) if (!afterIds.has(id)) this.notes.delete(id);
+
+    for (const id of afterIds) {
+      if (this.node(id)?.kind !== "doc") continue;
+      const captured = target.docs.get(id);
+      if (captured) {
+        await this.readDoc(id);
+        const d = this.docs.get(id);
+        if (!d) continue;
+        d.blocks = clone(captured.blocks);
+        if (captured.notes) d.notes = clone(captured.notes);
+        else delete d.notes;
+        d.rev++;
+        d.externalRev++;
+        this.scheduleSave(id);
+      } else if (!this.docs.has(id)) {
+        await this.readDoc(id);
+      }
+    }
+
+    for (const [id, text] of target.notes) {
+      if (!afterIds.has(id)) continue;
+      const cur = this.notes.get(id);
+      if (cur && cur.text === text) continue;
+      this.notes.delete(id);
+      await this.loadNotes(id);
+      const loaded = this.notes.get(id);
+      if (!loaded) continue;
+      this.notes.set(id, { ...loaded, text, dirty: loaded.text !== text });
+      if (loaded.text !== text) {
+        window.clearTimeout(this.noteTimers.get(id));
+        this.noteTimers.set(id, window.setTimeout(() => void this.flushNotes(id), AUTOSAVE_MS));
+      }
+    }
+
+    const stillSelected = this.selectedId && afterIds.has(this.selectedId) ? this.selectedId : null;
+    this.selectedId = target.selectedId && afterIds.has(target.selectedId) ? target.selectedId : stillSelected;
+
+    for (const [rel, abs] of source.trash) if (!(await fsApi.exists(abs))) this.knownTrash.delete(rel);
+    for (const [rel, abs] of trashed) this.knownTrash.set(rel, abs);
+    for (const [rel, abs] of staged) if (await fsApi.exists(abs)) this.knownTrash.set(rel, abs);
+
+    await this.writeProject();
+    this.scheduleArchive();
+    this.emit();
+  }
+
 
   // ------------------------------------------------- production & goals
 
@@ -496,7 +929,7 @@ export class ProjectStore {
       const content = serializeDoc({ blocks, frontMatter: null }, "script");
       // Named after the page as it printed before this revision's edits.
       const title = `Page ${this.pageLabelFor(page, false)} — replaced in ${p.revision} revision (${p.revisionDate})`;
-      const id = await this.addDoc(rootOf(this.data, "archive").id, undefined, "archive", { title, content }, { select: false });
+      const id = await this.addDoc(rootOf(this.data, "archive").id, undefined, "archive", { title, content }, { select: false, history: false });
       this.production = { ...this.production!, archived: { ...this.production!.archived, [key]: id } };
       await this.writeProduction();
       this.toast(`Page ${page} was revised: it is now ${this.pageLabelFor(page, true)}, and the old page is in the Archive.`);
@@ -621,9 +1054,11 @@ export class ProjectStore {
   replaceBlocks(id: string, blocks: Block[]) {
     const d = this.docs.get(id);
     if (!d) return;
+    const before = this.captureContent(id, "doc");
     d.blocks = blocks;
     d.rev++;
     d.externalRev++;
+    this.pushContentStep(id, "doc", `Replace text in “${this.node(id)?.title ?? "a document"}”`, before);
     this.scheduleSave(id);
     this.trackGoals();
     this.scheduleArchive();
@@ -664,24 +1099,26 @@ export class ProjectStore {
    * remembered is updated rather than added twice. Returns the stored source.
    */
   async addSource(src: Source, style: ReferenceStyle): Promise<Source> {
-    if (this.data.template !== "essay" && (style === "mla" || style === "chicago") && style !== this.data.settings.citationStyle) {
-      this.data.settings.citationStyle = style;
-    }
-    const list = (this.data.sources ??= []);
-    const i = list.findIndex((s) => s.id === src.id || sameSource(s, src));
-    let stored: Source;
-    if (i >= 0) {
-      stored = { ...src, id: list[i].id };
-      list.splice(i, 1);
-    } else stored = src;
-    list.push(stored);
-    this.emit();
-    if (this.single) this.toast("A single document has no Works Cited page; the source is remembered until you close it. Import the document into a project to keep a sources page.");
-    else {
-      await this.saveProject();
-      await this.addToSourcesPage(stored, style).catch((e) => this.toast(`Could not add the source to the sources page: ${(e as Error).message}`, "warn"));
-    }
-    return stored;
+    return this.groupHistory("Add a source", { allDocs: true }, async () => {
+      if (this.data.template !== "essay" && (style === "mla" || style === "chicago") && style !== this.data.settings.citationStyle) {
+        this.data.settings.citationStyle = style;
+      }
+      const list = (this.data.sources ??= []);
+      const i = list.findIndex((s) => s.id === src.id || sameSource(s, src));
+      let stored: Source;
+      if (i >= 0) {
+        stored = { ...src, id: list[i].id };
+        list.splice(i, 1);
+      } else stored = src;
+      list.push(stored);
+      this.emit();
+      if (this.single) this.toast("A single document has no Works Cited page; the source is remembered until you close it. Import the document into a project to keep a sources page.");
+      else {
+        await this.saveProject();
+        await this.addToSourcesPage(stored, style).catch((e) => this.toast(`Could not add the source to the sources page: ${(e as Error).message}`, "warn"));
+      }
+      return stored;
+    });
   }
 
   /** Cite a remembered source again: it moves to the top of the list. */
@@ -689,6 +1126,7 @@ export class ProjectStore {
     const list = this.data.sources ?? [];
     const i = list.findIndex((s) => s.id === id);
     if (i < 0 || i === list.length - 1) return;
+    this.recordProject("Cite a source again");
     list.push(...list.splice(i, 1));
     if (!this.single) void this.saveProject();
   }
@@ -736,11 +1174,13 @@ export class ProjectStore {
   addNote(docId: string, id: string, runs: Run[]) {
     const d = this.docs.get(docId);
     if (!d) return;
+    const before = this.captureContent(docId, "doc");
     const notes = (d.notes ??= []);
     const i = notes.findIndex((n) => n.id === id);
     if (i >= 0) notes[i] = { id, runs };
     else notes.push({ id, runs });
     d.rev++;
+    this.pushContentStep(docId, "doc", `Edit a note in “${this.node(docId)?.title ?? "a document"}”`, before);
     this.scheduleSave(docId);
     this.emit();
   }
@@ -749,10 +1189,12 @@ export class ProjectStore {
   removeNote(docId: string, id: string) {
     const d = this.docs.get(docId);
     if (!d) return;
+    const before = this.captureContent(docId, "doc");
     if (d.notes) d.notes = d.notes.filter((n) => n.id !== id);
     d.blocks = d.blocks.map((b) => (b.runs.some((r) => r.note === id) ? { ...b, runs: b.runs.filter((r) => r.note !== id) } : b));
     d.rev++;
     d.externalRev++;
+    this.pushContentStep(docId, "doc", `Delete a note in “${this.node(docId)?.title ?? "a document"}”`, before);
     this.scheduleSave(docId);
     this.emit();
   }
@@ -1046,11 +1488,14 @@ export class ProjectStore {
   // --------------------------------------------------------------- editing
 
   /** Called by the editor on every change. Saves about a second after typing stops. */
-  updateDoc(id: string, blocks: Block[]) {
+  updateDoc(id: string, blocks: Block[], history: HistoryMode = "coalesce") {
     const d = this.docs.get(id);
     if (!d) return;
+    const merging = history === "coalesce" && shouldMerge(this.pendingContent, id, "doc", Date.now(), TYPING_GAP_MS);
+    const before = history === "off" || merging ? null : this.captureContent(id, "doc");
     d.blocks = blocks;
     d.rev++;
+    if (history !== "off") this.recordTyping(id, "doc", before ?? {}, history === "step");
     this.scheduleSave(id);
     this.trackGoals();
     this.scheduleArchive();
@@ -1144,6 +1589,7 @@ export class ProjectStore {
       }
       this.conflict = null;
     });
+    this.clearHistory();
     this.toast(choice === "disk" ? "Loaded the version on disk. Your unsaved text was kept in .trash." : "Kept your version. The outside edit was kept in .trash.");
     this.emit();
   }
@@ -1173,6 +1619,7 @@ export class ProjectStore {
   updateNotes(id: string, text: string) {
     const n = this.node(id);
     if (!n) return;
+    const before = this.captureContent(id, "notes");
     if (!n.notes) {
       // A hostile project.json could carry an id with path separators; keep the
       // generated notes path a plain segment inside notes/ whatever the id is.
@@ -1183,6 +1630,7 @@ export class ProjectStore {
     }
     const cur = this.notes.get(id) ?? { text: "", hash: null, dirty: false };
     this.notes.set(id, { ...cur, text, dirty: true });
+    this.recordTyping(id, "notes", before);
     window.clearTimeout(this.noteTimers.get(id));
     this.noteTimers.set(id, window.setTimeout(() => void this.flushNotes(id), AUTOSAVE_MS));
     this.emit();
@@ -1258,11 +1706,13 @@ export class ProjectStore {
     for (const u of unsaved) if (!this.node(u.id)) await this.stash(u.path, u.text, "unsaved");
     await this.loadManuscript();
     if (this.selectedId && !this.node(this.selectedId)) this.selectedId = null;
+    this.clearHistory();
     this.emit();
   }
 
   async updateMeta(patch: Partial<Pick<ProjectFile, "title" | "subtitle" | "author" | "contact" | "theme">> & { settings?: Partial<ProjectFile["settings"]> }) {
     const { settings, ...rest } = patch;
+    this.recordProject("Change the project details");
     Object.assign(this.data, rest);
     if (settings) Object.assign(this.data.settings, settings);
     this.emit();
@@ -1328,7 +1778,7 @@ export class ProjectStore {
     return { parentId: parentOf(this.data, sel.id)!.id, afterId: sel.id };
   }
 
-  async addDoc(parentId?: string, afterId?: string, role: Role = "manuscript", preset?: { title: string; content: string; chapterList?: boolean }, opts: { select?: boolean; atStart?: boolean } = {}) {
+  async addDoc(parentId?: string, afterId?: string, role: Role = "manuscript", preset?: { title: string; content: string; chapterList?: boolean }, opts: { select?: boolean; atStart?: boolean; history?: boolean } = {}) {
     return this.enqueue(async () => {
       const parent = (parentId && this.node(parentId)) || rootOf(this.data, role);
       const r = roleOf(this.data, parent.id) ?? role;
@@ -1355,6 +1805,7 @@ export class ProjectStore {
                 : "Page";
       const node: BinderNode = { id: newId(), kind: "doc", title: preset?.title ?? `${noun} ${count + 1}`, file: `~new-${newId()}.md` };
       if (preset?.chapterList) node.chapterList = true;
+      if (opts.history !== false) this.recordProject(`Add “${node.title}”`);
       const kids = (parent.children ??= []);
       const at = afterId ? kids.findIndex((k) => k.id === afterId) + 1 : opts.atStart ? 0 : kids.length;
       kids.splice(at >= 0 ? at : kids.length, 0, node);
@@ -1381,8 +1832,10 @@ export class ProjectStore {
     if (existing) return this.select(existing.id);
     const play = parent.matter ? playOf(this.data, parent.id) : undefined;
     const content = titlePageStarter(this.meta(), this.template.id as TemplateId, play?.title);
-    if (!play && !this.data.settings.titlePage) await this.updateMeta({ settings: { titlePage: true } });
-    return this.addDoc(parent.id, undefined, role, { title: TITLE_PAGE, content }, { atStart: true });
+    return this.groupHistory("Add a title page", {}, async () => {
+      if (!play && !this.data.settings.titlePage) await this.updateMeta({ settings: { titlePage: true } });
+      return this.addDoc(parent.id, undefined, role, { title: TITLE_PAGE, content }, { atStart: true });
+    });
   }
 
   /**
@@ -1396,29 +1849,31 @@ export class ProjectStore {
     if (node.kind === "folder") return node.chapter ? this.addDoc(node.id) : undefined;
     if (chapterOf(this.data, node.id)) return this.addDoc(parentOf(this.data, node.id)!.id, node.id);
     await this.flushAll();
-    const folderId = await this.enqueue(async () => {
-      const parent = parentOf(this.data, node.id)!;
-      const oldPath = this.pathOf(node.id)!;
-      const folder: BinderNode = { id: newId(), kind: "folder", title: node.title, file: `~new-${newId()}`, chapter: true, children: [] };
-      if (node.icon) {
-        folder.icon = node.icon;
-        delete node.icon;
-      }
-      const kids = parent.children!;
-      kids.splice(kids.indexOf(node), 1, folder);
-      await fsApi.mkdir(join(this.pathOf(parent.id)!, folder.file));
-      const tmp = `~mw-${node.id}-${node.file}`;
-      await fsApi.rename(oldPath, join(this.pathOf(folder.id)!, tmp));
-      node.file = tmp;
-      node.title = "Section 1";
-      folder.children!.push(node);
-      await this.syncNames(folder);
-      await this.syncNames(parent);
-      await this.writeProject();
-      return folder.id;
+    return this.groupHistory(`Add a section to “${node.title}”`, { subtree: [node.id] }, async () => {
+      const folderId = await this.enqueue(async () => {
+        const parent = parentOf(this.data, node.id)!;
+        const oldPath = this.pathOf(node.id)!;
+        const folder: BinderNode = { id: newId(), kind: "folder", title: node.title, file: `~new-${newId()}`, chapter: true, children: [] };
+        if (node.icon) {
+          folder.icon = node.icon;
+          delete node.icon;
+        }
+        const kids = parent.children!;
+        kids.splice(kids.indexOf(node), 1, folder);
+        await fsApi.mkdir(join(this.pathOf(parent.id)!, folder.file));
+        const tmp = `~mw-${node.id}-${node.file}`;
+        await fsApi.rename(oldPath, join(this.pathOf(folder.id)!, tmp));
+        node.file = tmp;
+        node.title = "Section 1";
+        folder.children!.push(node);
+        await this.syncNames(folder);
+        await this.syncNames(parent);
+        await this.writeProject();
+        return folder.id;
+      });
+      this.emit();
+      return this.addDoc(folderId, node.id);
     });
-    this.emit();
-    return this.addDoc(folderId, node.id);
   }
 
   async addFolder(parentId?: string, role: Role = "manuscript") {
@@ -1429,6 +1884,7 @@ export class ProjectStore {
       const n = (parent.children ?? []).filter((c) => c.kind === "folder" && !c.matter && !c.play).length + 1;
       const title = noun === "Act" ? `Act ${["One", "Two", "Three", "Four", "Five", "Six"][n - 1] ?? n}` : `${noun} ${n}`;
       const node: BinderNode = { id: newId(), kind: "folder", title, file: `~new-${newId()}`, children: [] };
+      this.recordProject(`Add “${title}”`);
       (parent.children ??= []).push(node);
       await fsApi.mkdir(join(this.pathOf(parent.id)!, node.file));
       await this.syncNames(parent);
@@ -1452,6 +1908,7 @@ export class ProjectStore {
       const scene: BinderNode = { id: newId(), kind: "doc", title: "Scene 1", file: `~new-${newId()}.md` };
       const act: BinderNode = { id: newId(), kind: "folder", title: this.template.folderNoun === "Act" ? "Act One" : `${this.template.folderNoun} 1`, file: `~new-${newId()}`, children: [scene] };
       play.children = [front, act];
+      this.recordProject(`Add “${play.title}”`);
       (ms.children ??= []).push(play);
       const dir = join(this.pathOf(ms.id)!, play.file);
       await fsApi.mkdir(dir);
@@ -1476,69 +1933,79 @@ export class ProjectStore {
    */
   async importInto(folderId: string, scenes: ImportNode[], title?: string) {
     await this.flushAll();
-    return this.enqueue(async () => {
-      const folder = this.node(folderId);
-      if (!folder || folder.kind !== "folder") return;
-      const t = this.template;
-      const action: ElementType = t.elements.some((e) => e.type === "action") ? "action" : "direction";
-      // An untouched new play: put the scenes in its first act, replacing the empty Scene 1.
-      let target = folder;
-      const acts = (folder.children ?? []).filter((c) => c.kind === "folder" && !c.matter);
-      const docsIn: BinderNode[] = [];
-      walkNodes(folder.children ?? [], (n) => {
-        if (n.kind === "doc" && !inMatterFolder(this.data, n.id)) docsIn.push(n);
-      });
-      const empty = docsIn.every((d) => !(this.docs.get(d.id)?.blocks ?? []).some((b) => blockText(b).trim()));
-      if (empty && acts.length) {
-        target = acts[0];
-        for (const d of docsIn) {
-          const parent = parentOf(this.data, d.id)!;
-          if (!this.missing.has(d.id)) await fsApi.trash(this.pathOf(d.id)!, this.root);
-          parent.children = parent.children!.filter((c) => c.id !== d.id);
-          this.docs.delete(d.id);
-          await this.syncNames(parent);
-        }
-      }
-      const created: BinderNode[] = [];
-      const add = async (parent: BinderNode, nodes: ImportNode[]) => {
-        for (const n of nodes) {
-          const node: BinderNode = { id: newId(), kind: n.kind, title: n.title || "Untitled", file: `~new-${newId()}${n.kind === "doc" ? ".md" : ""}` };
-          (parent.children ??= []).push(node);
-          if (n.kind === "folder") {
-            node.children = [];
-            await fsApi.mkdir(this.pathOf(node.id)!);
-            await add(node, n.children ?? []);
-            await this.syncNames(node);
-          } else {
-            const blocks = (n.blocks ?? []).map((b) => (b.type === "direction" || b.type === "action" || b.type === "paragraph" ? { ...b, type: action } : b));
-            const content = serializeDoc({ blocks, frontMatter: null }, t.mode);
-            await fsApi.write(this.pathOf(node.id)!, content, null, true);
-            created.push(node);
+    const folderNode = this.node(folderId);
+    if (!folderNode || folderNode.kind !== "folder") return;
+    return this.groupHistory(`Import scenes into “${folderNode.title}”`, { subtree: [folderId] }, () =>
+      this.enqueue(async () => {
+        const folder = this.node(folderId);
+        if (!folder || folder.kind !== "folder") return;
+        const t = this.template;
+        const action: ElementType = t.elements.some((e) => e.type === "action") ? "action" : "direction";
+        // An untouched new play: put the scenes in its first act, replacing the empty Scene 1.
+        let target = folder;
+        const acts = (folder.children ?? []).filter((c) => c.kind === "folder" && !c.matter);
+        const docsIn: BinderNode[] = [];
+        walkNodes(folder.children ?? [], (n) => {
+          if (n.kind === "doc" && !inMatterFolder(this.data, n.id)) docsIn.push(n);
+        });
+        const empty = docsIn.every((d) => !(this.docs.get(d.id)?.blocks ?? []).some((b) => blockText(b).trim()));
+        if (empty && acts.length) {
+          target = acts[0];
+          for (const d of docsIn) {
+            const parent = parentOf(this.data, d.id)!;
+            const rel = nodePath(this.data, d.id);
+            if (!this.missing.has(d.id)) {
+              const dest = await this.stageAway(this.pathOf(d.id)!);
+              if (rel) this.knownTrash.set(rel, dest);
+            }
+            parent.children = parent.children!.filter((c) => c.id !== d.id);
+            this.docs.delete(d.id);
+            await this.syncNames(parent);
           }
         }
-      };
-      await add(target, scenes);
-      await this.syncNames(target);
-      if (title && folder.play && /^Play \w+$/.test(folder.title)) {
-        folder.title = title;
-        const parent = parentOf(this.data, folder.id);
-        if (parent) await this.syncNames(parent);
-      }
-      folder.collapsed = false;
-      target.collapsed = false;
-      await this.writeProject();
-      for (const n of created) await this.readDoc(n.id);
-      this.selectedId = created[0]?.id ?? this.selectedId;
-      this.emit();
-      return created.length;
-    });
+        const created: BinderNode[] = [];
+        const add = async (parent: BinderNode, nodes: ImportNode[]) => {
+          for (const n of nodes) {
+            const node: BinderNode = { id: newId(), kind: n.kind, title: n.title || "Untitled", file: `~new-${newId()}${n.kind === "doc" ? ".md" : ""}` };
+            (parent.children ??= []).push(node);
+            if (n.kind === "folder") {
+              node.children = [];
+              await fsApi.mkdir(this.pathOf(node.id)!);
+              await add(node, n.children ?? []);
+              await this.syncNames(node);
+            } else {
+              const blocks = (n.blocks ?? []).map((b) => (b.type === "direction" || b.type === "action" || b.type === "paragraph" ? { ...b, type: action } : b));
+              const content = serializeDoc({ blocks, frontMatter: null }, t.mode);
+              await fsApi.write(this.pathOf(node.id)!, content, null, true);
+              created.push(node);
+            }
+          }
+        };
+        await add(target, scenes);
+        await this.syncNames(target);
+        if (title && folder.play && /^Play \w+$/.test(folder.title)) {
+          folder.title = title;
+          const parent = parentOf(this.data, folder.id);
+          if (parent) await this.syncNames(parent);
+        }
+        folder.collapsed = false;
+        target.collapsed = false;
+        await this.writeProject();
+        for (const n of created) await this.readDoc(n.id);
+        this.selectedId = created[0]?.id ?? this.selectedId;
+        this.emit();
+        return created.length;
+      }),
+    );
   }
 
   async rename(id: string, title: string) {
     title = title.trim();
     const node = this.node(id);
     if (!node || !title || node.title === title || node.role) return;
+    const oldTitle = node.title;
     await this.enqueue(async () => {
+      this.recordProject(`Rename “${oldTitle}” to “${title}”`);
       node.title = title;
       const parent = parentOf(this.data, id);
       if (parent) await this.syncNames(parent);
@@ -1556,6 +2023,7 @@ export class ProjectStore {
     if (where !== "inside" && target.role) return;
     await this.flushAll();
     await this.enqueue(async () => {
+      this.recordProject(`Move “${node.title}”`, { subtree: [id] });
       const oldParent = parentOf(this.data, id)!;
       const oldPath = this.pathOf(id)!;
       const newParent = where === "inside" ? target : parentOf(this.data, targetId)!;
@@ -1591,19 +2059,24 @@ export class ProjectStore {
     const list = order.filter(
       (id) => id !== targetId && !isDescendant(this.data, id, targetId) && !order.some((o) => o !== id && isDescendant(this.data, o, id)),
     );
-    let anchor = targetId;
-    let pos = where;
-    for (const id of list) {
-      await this.move(id, anchor, pos);
-      if (where !== "inside") {
-        anchor = id;
-        pos = "after";
+    const run = async () => {
+      let anchor = targetId;
+      let pos = where;
+      for (const id of list) {
+        await this.move(id, anchor, pos);
+        if (where !== "inside") {
+          anchor = id;
+          pos = "after";
+        }
       }
-    }
+    };
+    if (list.length > 1) await this.groupHistory(`Move ${list.length} items`, { subtree: list }, run);
+    else await run();
   }
 
   /** Give binder items an icon of the writer's choosing; undefined restores the default for their kind. */
   setIcon(ids: string[], icon: string | undefined) {
+    this.recordProject(ids.length > 1 ? `Change the icons of ${ids.length} items` : `Change the icon of “${this.node(ids[0])?.title ?? "an item"}”`);
     for (const id of ids) {
       const n = this.node(id);
       if (!n || n.role) continue;
@@ -1618,7 +2091,8 @@ export class ProjectStore {
   async archive(id: string) {
     const archive = rootOf(this.data, "archive");
     if (!archive || roleOf(this.data, id) === "archive") return;
-    await this.move(id, archive.id, "inside");
+    const node = this.node(id);
+    await this.groupHistory(`Move “${node?.title ?? "an item"}” to the Archive`, { subtree: [id] }, () => this.move(id, archive.id, "inside"));
   }
 
   async remove(id: string) {
@@ -1626,14 +2100,22 @@ export class ProjectStore {
     if (!node || node.role) return;
     await this.flushAll();
     await this.enqueue(async () => {
+      this.recordProject(`Delete “${node.title}”`, { subtree: [id] });
       const parent = parentOf(this.data, id)!;
       const path = this.pathOf(id)!;
-      if (!this.missing.has(id)) await fsApi.trash(path, this.root);
+      const rel = nodePath(this.data, id);
+      if (!this.missing.has(id)) {
+        const dest = await this.stageAway(path);
+        if (rel) this.knownTrash.set(rel, dest);
+      }
       const ids: string[] = [id];
       walkNodes(node.children ?? [], (n) => ids.push(n.id));
       for (const nid of ids) {
         const nn = this.node(nid);
-        if (nn?.notes && (await fsApi.exists(this.abs(nn.notes)))) await fsApi.trash(this.abs(nn.notes), this.root);
+        if (nn?.notes && (await fsApi.exists(this.abs(nn.notes)))) {
+          const dest = await this.stageAway(this.abs(nn.notes));
+          this.knownTrash.set(nn.notes, dest);
+        }
         this.docs.delete(nid);
         this.notes.delete(nid);
       }
@@ -1649,8 +2131,10 @@ export class ProjectStore {
   /** Forget a binder entry whose file is gone (does not touch the disk). */
   async forget(id: string) {
     await this.enqueue(async () => {
+      const node = this.node(id);
       const parent = parentOf(this.data, id);
-      if (!parent) return;
+      if (!parent || !node) return;
+      this.recordProject(`Forget “${node.title}”`, { subtree: [id] });
       parent.children = parent.children!.filter((c) => c.id !== id);
       this.missing.delete(id);
       await this.writeProject();
@@ -1695,6 +2179,7 @@ export class ProjectStore {
       if (h === null) {
         if (!this.missing.has(id)) {
           this.missing.add(id);
+          this.clearHistory();
           changed = true;
         }
         continue;
@@ -1705,6 +2190,7 @@ export class ProjectStore {
       if (!dirty) {
         this.missing.delete(id);
         this.setFromDisk(id, r.content, r.hash);
+        this.clearHistory();
         this.toast(`“${title}” was changed outside Many Write and has been reloaded.`);
       } else if (this.conflict?.docId !== id) {
         this.conflict = { docId: id, title, diskText: r.content, diskHash: r.hash };
@@ -1720,6 +2206,7 @@ export class ProjectStore {
         // Typed in while the file was being checked: the save settles it and keeps both versions.
         if (this.notes.get(id) !== n) continue;
         this.notes.set(id, { text: r.content, hash: r.hash, dirty: false });
+        this.clearHistory();
         changed = true;
       }
     }

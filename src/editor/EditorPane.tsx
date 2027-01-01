@@ -4,7 +4,6 @@ import Text from "@tiptap/extension-text";
 import Bold from "@tiptap/extension-bold";
 import Italic from "@tiptap/extension-italic";
 import HardBreak from "@tiptap/extension-hard-break";
-import { UndoRedo } from "@tiptap/extensions";
 import { ElementNode, ImageNode, NoteRefNode, ScriptDocument, ScriptKeys, UnderlineMark, blocksToContent, docToBlocks, insertCitation, insertEmoji, insertNoteRef, setLineType, type SearchHighlight } from "./extensions";
 import { CitationDialog } from "../components/CitationDialog";
 import { NoteDialog } from "../components/NoteDialog";
@@ -65,7 +64,6 @@ function extensions(
     Italic,
     UnderlineMark,
     HardBreak,
-    UndoRedo,
     ScriptKeys.configure({
       getTemplate: opts.template,
       getNames: opts.names,

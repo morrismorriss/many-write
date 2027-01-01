@@ -4,6 +4,10 @@ What's new in Many Write, newest version first.
 
 ## [Unreleased]
 
+### Added
+
+- Undo and redo for the whole project, with buttons in the top bar. They cover typing, zine pages, and adding, deleting, renaming, moving and archiving items in the binder. The history lasts until you close the project, and clears if a file changes outside the app.
+
 ### Changed
 
 - Each release on GitHub now lists what changed in that version.

@@ -373,8 +373,12 @@ export function Binder({ store }: { store: ProjectStore }) {
                     e.stopPropagation();
                     const ids = targetsOf(node.id);
                     void (async () => {
-                      for (const id of ids) await store.archive(id);
-                      store.toast(ids.length > 1 ? `Moved ${ids.length} items to the Archive.` : `Moved “${node.title}” to the Archive.`);
+                      const run = async () => {
+                        for (const id of ids) await store.archive(id);
+                        store.toast(ids.length > 1 ? `Moved ${ids.length} items to the Archive.` : `Moved “${node.title}” to the Archive.`);
+                      };
+                      if (ids.length > 1) await store.groupHistory(`Move ${ids.length} items to the Archive`, { subtree: ids }, run);
+                      else await run();
                     })();
                   }}
                 >
@@ -392,7 +396,11 @@ export function Binder({ store }: { store: ProjectStore }) {
                   // Items inside a folder that is also going are trashed with it.
                   const top = ids.filter((id) => !ids.some((o) => o !== id && isInside(o, id)));
                   void (async () => {
-                    for (const id of top) await store.remove(id);
+                    const run = async () => {
+                      for (const id of top) await store.remove(id);
+                    };
+                    if (top.length > 1) await store.groupHistory(`Delete ${top.length} items`, { subtree: top }, run);
+                    else await run();
                   })();
                 }}
               >
