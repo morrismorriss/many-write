@@ -160,6 +160,8 @@ await page.getByTestId("editor").click();
 await page.keyboard.insertText("The first chapter has a few words of its own.");
 await page.getByTestId("add-doc-manuscript").click();
 await page.getByTestId("binder-Chapter 2").waitFor();
+// It is in the binder a moment before it opens; typing sooner would go into the first chapter.
+await page.waitForFunction(() => document.querySelector("[data-testid=doc-title]")?.value === "Chapter 2");
 await page.getByTestId("editor").click();
 await page.keyboard.insertText("The second chapter, typed a moment before printing.");
 await page.keyboard.press("Control+p");

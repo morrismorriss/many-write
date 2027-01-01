@@ -7,8 +7,8 @@ import { DIR, SHOTS, create, finish, ok, open, read, sleep } from "./helpers.mjs
 const { page, type } = await open();
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const until = async (check) => {
-  for (let i = 0; i < 50 && !check(); i++) await sleep(100);
-  return !!check();
+  for (let i = 0; i < 50 && !(await check()); i++) await sleep(100);
+  return !!(await check());
 };
 /** Every file in a project but its project.json, with its contents. */
 const all = (root, skip = ["project.json"]) => Object.fromEntries(fs.readdirSync(root, { recursive: true }).filter((f) => !skip.includes(f) && fs.statSync(path.join(root, f)).isFile()).map((f) => [f.split(path.sep).join("/"), fs.readFileSync(path.join(root, f)).toString("base64")]));
@@ -62,8 +62,12 @@ await type(" Only here.");
 ok(await until(() => read(copy, scene).includes("Only here.")), "writing goes on in the copy");
 ok(JSON.stringify(all(root)) === JSON.stringify(from), "and the original does not change");
 await page.getByTestId("toast-action").click();
-await page.getByTestId("binder-Scene 1").waitFor();
-ok(await page.getByTestId("editor").getByText("Just typed.").waitFor().then(async () => !(await page.getByTestId("editor").innerText()).includes("Only here.")), "the button in the message goes back to the original");
+// The copy stays on screen until the original has opened. (textContent: this line shows in capitals.)
+const back = await until(async () => {
+  const text = (await page.getByTestId("editor").textContent().catch(() => null)) ?? "";
+  return text.includes("Just typed.") && !text.includes("Only here.");
+});
+ok(back, "the button in the message goes back to the original");
 
 // One scene: right-click.
 await page.getByTestId("binder-Scene 1").click({ button: "right" });
